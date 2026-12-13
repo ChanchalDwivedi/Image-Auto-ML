@@ -109,3 +109,47 @@ The custom skills contain instructions only. The `playwright` wrapper uses unpin
 - `docs/skill_registry.md`
 - `README.md`
 - `project_initial_testing.md`
+
+## 13 December 2026: public Next.js website
+
+Scope: the seven public routes and browser-only guest demo requested in the current prompt. The frozen 23-page Master Project Blueprint 2.1, `AGENTS.md`, existing role configuration, skill guidance, and repository baseline were read before implementation. No application code existed at the start of this pass. The public website needs no backend or database contract yet: demo input stays in browser state, the contact form explicitly does not deliver, and login/training are marked unavailable. No service, dataset, model, account, or deployment was created.
+
+### Prerequisites and dependencies
+
+| Actual command or check | Observed result |
+| --- | --- |
+| `node --version`; `npm --version`; Chrome executable check | Node `v22.17.1`, npm `10.9.2`, and local Chrome at `C:\Program Files\Google\Chrome\Application\chrome.exe` were available. |
+| `npm view` for the approved Next.js, React, Tailwind, Motion, Lucide, TypeScript, ESLint, and Radix packages and peer requirements | Current package versions and peer requirements were checked before pinning. TypeScript was pinned to `5.9.3` because the checked Next ESLint config peer range excludes TypeScript 7. The exact installed direct versions are in `apps/web/package.json` and `package-lock.json`. |
+| `npm install --ignore-scripts --no-audit --no-fund --cache .npm-cache` | Exit 0; added 410 packages. No lifecycle scripts ran. npm printed a deprecation warning for `eslint@9.39.5` during resolution. |
+| `npm install --save-dev --save-exact @playwright/test@1.66.0 --workspace apps/web --ignore-scripts --no-audit --no-fund --cache .npm-cache` | Exit 0; added 3 packages. Existing Chrome was used for browser tests; no browser download was performed. |
+| `npm ls --depth=0 --workspaces` | Exit 0. Pinned public-site dependencies resolved. npm also listed three extraneous local packages (`@emnapi/runtime`, `@img/sharp-wasm32`, `tslib`); they are not declared app dependencies and were not pruned in this pass. |
+
+### Individual and connected verification
+
+| Actual command or check | Observed result |
+| --- | --- |
+| `node --experimental-strip-types --test tests/validation.test.mjs` in `apps/web` | Exit 0; five validation tests passed for guest project/classes and contact fields. |
+| `npm run test --script-shell=powershell` | Exit 0; same five tests passed from the workspace root after the review fixes. A first `npm run test` attempt with npm's default managed Windows `cmd` script shell failed before producing test output; the PowerShell script-shell option worked and is documented in README. |
+| `npm run lint --script-shell=powershell` | Exit 0 after fixing a React effect state update, two unused imports, and an anonymous PostCSS export. |
+| `npm run typecheck --script-shell=powershell` | Exit 0. |
+| `npm run build --script-shell=powershell` | Exit 0; Next.js 16.5.1 compiled, checked TypeScript, and statically rendered `/`, `/about`, `/contact`, `/docs`, `/privacy`, `/terms`, and `/cookies` (plus the framework not-found route). |
+| `npm run start --workspace apps/web --script-shell=powershell` in one terminal, then `npm run test:e2e --script-shell=powershell` in another | Production server started at `http://localhost:3000`; final browser run exited 0 with seven passing tests. They cover seven routes and headings, anchor navigation, theme persistence and visible keyboard focus, guest validation/preview/reset/register notice, video fallback, contact validation with no delivery claim, absence of data-bearing requests (including plus-encoded form values), blocked-read and write-only storage resilience, skip link, mobile menu, 390px/320px overflow, and reduced-motion behavior. |
+| Playwright screenshots at desktop and mobile widths; visual inspection | Home layout, navigation, cards, text, and mobile wrapping were inspected. Screenshots are ignored under `apps/web/test-results/` and are not shipped as product assets. |
+| `git diff --check`; `git status --short`; `rg --files apps/web` | No whitespace error; Git reported only an LF/CRLF warning for README. The working tree contains the root workspace files, web app, lockfile, and README edits; no commit or deployment was made. |
+
+The first browser test iteration found mismatched test expectations for the Cookies heading, client-navigation timing, and Next's route announcer. Those test assertions were corrected. A later theme test initially raced hydration after reload; it now waits for the selected theme. After the independent review fixes, a six-test browser run passed. The expanded seven-test run then failed once because the mobile FAQ assertion read the URL before client navigation completed (six passed, one failed); the assertion now waits for the URL, and the final run passed seven of seven. The in-app browser could not initialize (`helper_unknown_error: setup refresh had errors`), so the same production build was checked with local Chrome through Playwright. Some sandboxed shell calls also failed before execution with the same helper error; auto-reviewed escalated commands completed the checks.
+
+### Independent security and QA review
+
+The existing `security_qa` specialist reviewed the implementation read-only. It found that the theme select's CSS suppressed visible focus and that unguarded `localStorage` could throw when storage is denied. It also requested broader network observation than a POST-only check. On read-only retest, the reviewer identified a readable stale theme value after write-only storage failure and a request assertion that missed `+`-encoded spaces; it also pointed out that the public-site testing record was still missing. The focus style, guarded storage fallback, URLSearchParams request check, write-only storage browser case, and this record were changed. The individual test, lint, typecheck, build, and seven connected browser tests above were rerun successfully after the source fixes. The reviewer made no edits. No authentication, ownership, or RLS check applies to the current local-only public pages; those controls remain required when a connected feature is built.
+
+### Files changed in this pass
+
+- Root: `.gitignore`, `package.json`, `package-lock.json`, `README.md`, `project_initial_testing.md`.
+- Web configuration: `apps/web/package.json`, `components.json`, `eslint.config.mjs`, `next-env.d.ts`, `next.config.ts`, `postcss.config.mjs`, `tsconfig.json`.
+- Web app: `apps/web/src/app/**` (seven public routes, layout, styles, loading/error/not-found), `apps/web/src/components/**` (navigation, theme, homepage, guest demo, contact form, and reusable UI), `apps/web/src/lib/**` (content data, utilities, validation).
+- Tests: `apps/web/tests/validation.test.mjs`, `apps/web/tests/browser.test.mjs`.
+
+### Remaining work and owner inputs
+
+This pass does not implement authentication, real project creation, contact delivery, video playback, robot/chatbot, PWA, training, backend, or database. The site labels those items planned or unavailable. The owner needs to confirm branding, contact details and delivery method, legal draft text, and the later demo video before launch. Approval is required before the next prompt's work, any further installation, commit, push, spending, or deployment. Final, pre-deployment, and post-deployment test records remain separate future stages.
