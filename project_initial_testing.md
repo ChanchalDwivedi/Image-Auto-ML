@@ -79,3 +79,33 @@ The current worktree has the requested configuration and documentation, but the 
 - Restored in the working tree from `HEAD`: `AGENTS.md`, `Project summary.pdf`, `.codex/config.toml`, all eight `.codex/agents/*.toml`, and `project_initial_testing.md`.
 - Resolved working-tree content: `README.md`.
 - Extended this record: `project_initial_testing.md`.
+
+## 13 December 2026: skill audit and project skills
+
+Scope: skill review and authoring only. The blueprint was rechecked as a 23-page planning baseline, including its stack and ML pipeline sections. `rg --files` showed no application source; no application contract, component, integration, or deployment test was possible or claimed. Current `git status` is on `main`, up to date with `origin/main`; the earlier rebase and README index conflict were resolved outside this pass. This pass did not modify the Git index.
+
+| Actual command or check | Observed result |
+| --- | --- |
+| `Get-Content AGENTS.md`, `Get-Content README.md`, `Get-Content project_initial_testing.md`, `rg --files`, `git status --short` | Project rules and historical record read. Workspace has planning/configuration files and no application source. Initial sandboxed `exec_command` calls failed before execution with `helper_unknown_error: setup refresh had errors`; subsequent read-only checks used auto-reviewed escalation. |
+| Bundled Python `pypdf.PdfReader('Project summary.pdf')` | 23 pages; page 1 identifies Master Project Blueprint 2.1. Relevant stack, pipeline, security and testing sections were consulted. |
+| `Get-Content 'C:\Users\dwive\.codex\skills\.system\skill-creator\SKILL.md'` | Read skill structure, frontmatter, naming, and validation guidance. |
+| `Get-ChildItem 'C:\Users\dwive\.codex\skills'`, recursive file listings and `Get-Content` on each candidate `SKILL.md`, `LICENSE.txt`, metadata and executable script | Six relevant installed user-level skills identified; only Playwright has a runtime script. The general Supabase skill is absent. Full source/version/license/script/dependency/permission findings are in `docs/skill_registry.md`. |
+| `Get-FileHash <installed-skill>/SKILL.md -Algorithm SHA256` for each of six installed candidates | SHA-256 values recorded in `docs/skill_registry.md`; independent reviewer recomputed and matched all six, along with file counts. |
+| `Get-FileHash 'C:\Users\dwive\.codex\skills\web-design-guidelines\references\command.md' -Algorithm SHA256` | `D246B026F4F29B5823A9CC857F9EDF3D2507002E055E32040CADEAF3B38E0234`, matching that skill's declared pinned guideline snapshot. |
+| `codex debug prompt-input --help`, `codex --version` | CLI version `0.177.3`; debug help was inspected without starting another main session. [Codex Build Skills](https://learn.chatgpt.com/docs/build-skills) documents `.agents/skills` project discovery. The independent reviewer reported both new skill names in its available-skill context; the current parent session did not restart. |
+| Official publisher pages and docs listed in `docs/skill_registry.md`; [FastAPI](https://fastapi.tiangolo.com/reference/dependencies/), [Gemini](https://aistudio.google.com/docs/structured-output), [PyTorch](https://docs.pytorch.org/tutorials/beginner/transfer_learning_tutorial.html), and [Docker](https://docs.docker.com/compose/how-tos/use-secrets/) documentation | Publisher paths and current reference URLs inspected. No provider account, API, package manager, model, container, or cloud resource was used. No external skill was installed or copied. |
+| Bundled Python `quick_validate.py .agents\skills\automated-ml-pipeline` and `quick_validate.py .agents\skills\feature-completion-check` | Both exited 1 before validating: `ModuleNotFoundError: No module named 'yaml'`. No package was installed. |
+| Bundled Python read-only assertions over `.agents/skills/*/SKILL.md`, followed by `git diff --check`, `git status --short`, `Test-Path '.git\rebase-merge'` | Exit 0: `PASS: project skills, frontmatter, no scripts, provenance, README scope`. Two expected names, required frontmatter fields, version `1.0.0`, no scripts, license identifier/hash provenance, and updated README scope were checked. `git diff --check` reported no whitespace error, only an LF/CRLF warning. Rebase path was absent (`False`). |
+| Independent `security_qa` read-only review | Reviewer found three documentation gaps: README scope, missing skill-pass testing record, and missing license identifier/image hash in pipeline provenance. The README and skill were corrected, then the assertions above passed. Reviewer also confirmed local skill fingerprints, file counts, blueprint alignment, and no unsafe execution instruction; it made no edits. |
+| Independent `security_qa` read-only retest | The three findings were fixed. Reviewer identified one remaining README wording error about requiring a restart for discovery; it was corrected to restart Codex only if the new skills do not appear. No files were edited by the reviewer. |
+| Final bundled Python manifest/documentation assertion, `git diff --check`, `git status --short`, `git ls-files -u` | Exit 0: `PASS: two valid project skill manifests, provenance, README, test record`. No whitespace error or unmerged paths; Git emitted LF/CRLF warnings. Modified README and this record; untracked `.agents/` and `docs/` contain the new skills and registry. |
+
+The custom skills contain instructions only. The `playwright` wrapper uses unpinned `npx --yes --package @playwright/cli`, which could download software; it was not executed. The Vercel web-design skill's redistribution license was not verified, so it was not copied into this project. Upstream release commits for other installed snapshots remain unverified; the local hashes pin what was audited. The repository's own license has not yet been selected. Future implementation still needs the Module 0 prerequisite inventory and approval for any installation, spending, destructive action, commit, push, or deployment.
+
+### Files changed in this pass
+
+- `.agents/skills/automated-ml-pipeline/SKILL.md`
+- `.agents/skills/feature-completion-check/SKILL.md`
+- `docs/skill_registry.md`
+- `README.md`
+- `project_initial_testing.md`

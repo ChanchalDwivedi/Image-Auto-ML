@@ -1,0 +1,19 @@
+---
+name: automated-ml-pipeline
+description: Plan, implement, or review this project's description-to-image-classifier pipeline, from Gemini analysis and licensed image collection through verified training, evaluation, exports, and inference. Use for ML pipeline work, not general web features.
+metadata:
+  version: "1.0.0"
+---
+
+# Automated ML pipeline
+
+Read `AGENTS.md` and the frozen `Project summary.pdf` first. Treat the blueprint's proposed targets and settings as hypotheses until measured. Stay within assigned files, approved dependencies, and owner approval gates. Coordinate API, database, worker, and UI contracts with their owners before integration.
+
+1. Validate project name, at least two classes, and each class description. Ask Gemini for structured ambiguity, overlap, visual criteria, search terms, feasibility warnings, and architecture recommendations. Validate its response server-side as untrusted data. On quota or provider failure, preserve the project and offer a real retry state; do not invent analysis or switch providers automatically. Check current [Gemini structured output](https://aistudio.google.com/docs/structured-output) and [rate-limit](https://aistudio.google.com/docs/rate-limits) documentation before implementation.
+2. Search Wikimedia Commons and Openverse with bounded, contextual queries. Accept verified public-domain or CC0 images; require attribution and review for CC BY. Reject unknown, NC, ND, and unreviewed CC BY-SA licenses. Keep source, creator, license identifier and URL, provider, retrieval date, class, image hash, and validation outcome. Download with SSRF protection, redirect checks, timeouts, byte and pixel limits, signature verification, and safe decoding. Do not expose raw datasets to users.
+3. Record actual candidate, rejection, duplicate, relevance, and final class counts. Normalize images, reject corrupt or unsuitable content, hash exact and near duplicates across classes, and calibrate relevance checks against examples. Balance only with independent eligible images. Group-aware stratify to a target 70/15/15 train/validation/test split, save seed and manifest, and prevent leakage. Apply augmentation only to training after splitting.
+4. Use a common adapter for ResNet50, MobileNetV3-Large, EfficientNetV2-S, ConvNeXt-Tiny, and ViT-B/16. Train selected models sequentially on the same versioned dataset, with bounded resources and actual persisted job events. Restore the best validation checkpoint and keep successful models when others fail. Verify current [PyTorch transfer learning](https://docs.pytorch.org/tutorials/beginner/transfer_learning_tutorial.html) guidance and pretrained weight licenses.
+5. Compare only models evaluated on identical held-out images and stated hardware/runtime. Record actual per-class and aggregate metrics, latency, size, timing, configuration, and limitations. Label unknown progress indeterminate. Verify each PyTorch and ONNX export by loading and predicting; mark conditional conversions unavailable until proven. Use safe state-dict loading per [PyTorch serialization guidance](https://docs.pytorch.org/tutorials/beginner/saving_loading_models.html).
+6. Enforce authenticated ownership for jobs, metrics, inference, reports, and artifact downloads. Validate uploaded images, clean inference files on success and failure, and follow blueprint retention. Check current [FastAPI security dependencies](https://fastapi.tiangolo.com/reference/dependencies/) and [Docker Compose secrets](https://docs.docker.com/compose/how-tos/use-secrets/) guidance when implementing service boundaries.
+
+Test each provider, validator, splitter, adapter, metric, export, and failure contract before the connected flow. Record exact commands and observed results in `project_initial_testing.md`; request independent Security and QA review, fix findings, and retest. A checklist is not evidence of a completed model or deployment.
