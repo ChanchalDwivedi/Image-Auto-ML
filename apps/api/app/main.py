@@ -1,0 +1,25 @@
+"""FastAPI entrypoint."""
+
+from fastapi import FastAPI, Request
+from starlette.middleware.trustedhost import TrustedHostMiddleware
+
+from app.api.v1.profile import router as profile_router
+from app.core.config import get_settings
+
+
+app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(get_settings().allowed_hosts))
+app.include_router(profile_router)
+
+
+@app.middleware("http")
+async def prevent_profile_cache(request: Request, call_next):
+    response = await call_next(request)
+    if request.url.path.startswith("/api/v1/profile"):
+        response.headers["Cache-Control"] = "private, no-store"
+    return response
+
+
+@app.get("/health", include_in_schema=False)
+def health() -> dict[str, str]:
+    return {"status": "ok"}

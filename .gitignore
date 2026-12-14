@@ -11,6 +11,8 @@ test-results/
 *.log
 *.tsbuildinfo
 __pycache__/
+.venv/
+*.egg-info/
 .pytest_cache/
 /datasets/
 /artifacts/
