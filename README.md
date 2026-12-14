@@ -47,7 +47,7 @@ python -m venv apps/api/.venv
 & 'apps/api/.venv/Scripts/python.exe' -m pip install -e 'apps/api[test]'
 ```
 
-Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_JWT_AUDIENCE`, `API_ALLOWED_HOSTS`, and `DATABASE_URL` from `apps/api/.env.example` as process environment variables or through a secret manager. `API_ALLOWED_HOSTS` must list the exact deployed hostnames; its default permits only local testing. The API requires a dedicated database login that can assume the migration's SELECT-only `image_automl_api` role. It cannot use a service role key or a migration/admin connection at runtime. Start locally with:
+Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_JWT_AUDIENCE`, `API_ALLOWED_HOSTS`, and `DATABASE_URL` from `apps/api/.env.example` as process environment variables or through a secret manager. `API_ALLOWED_HOSTS` must list the exact deployed hostnames; its default permits only local testing. The API requires a dedicated database login that can assume the migration's SELECT-only `image_automl_api` role. Dashboard profile and preference edits also require membership in the bounded `image_automl_api_write` role from the second migration. It cannot use a service role key or a migration/admin connection at runtime. Start locally with:
 
 ```powershell
 & 'apps/api/.venv/Scripts/python.exe' -m uvicorn app.main:app --app-dir apps/api --host 127.0.0.1 --port 8000
@@ -60,6 +60,14 @@ The Alembic migration is the authority for `profiles`, `user_roles`, the signup 
 ```
 
 Unit checks: `npm run test --script-shell=powershell` and `& 'apps/api/.venv/Scripts/python.exe' -m pytest apps/api/tests/test_auth.py apps/api/tests/test_profile.py -q`. Production browser checks use the build/start/test:e2e commands above. `apps/api/tests/postgres_bootstrap.sql` and `postgres_rls.sql` are for an isolated disposable Postgres instance, not a live Supabase project. Live signup email, resend, recovery, Google OAuth, session refresh/revocation, and provider-backed two-user denial remain release gates until the owner configures services and test accounts.
+
+## Dashboard and project read contract (in progress)
+
+The second Alembic migration creates owner-scoped `projects`, `project_classes`, and `user_preferences` with RLS, foreign keys and indexes. It does not create projects or train models. `GET /api/v1/dashboard/summary`, `GET /api/v1/projects`, `GET /api/v1/projects/{id}`, `GET/PATCH /api/v1/profile`, and `GET/PUT/PATCH /api/v1/preferences` require a verified Supabase access token. Field-specific preference PATCH avoids overwriting another setting during a concurrent edit. The browser calls these APIs through a same-origin Next.js route under `/dashboard/api/`; bearer tokens and `API_BASE_URL` remain server-side. Project/model progress and architecture fields stay unavailable until authoritative job/model records exist. Create Project, AI Assistant, notification delivery, deletion and admin tools display pending states.
+
+The dashboard source imports the blueprint-approved `@tanstack/react-query@5.108.7`. Its pinned installation was rejected before execution by automatic approval review due to the session usage limit. The new frontend cannot typecheck or build until that reviewed installation succeeds. After owner approval and restored tool access, install only that package with `npm install --save-exact --workspace apps/web @tanstack/react-query@5.108.7 --ignore-scripts --no-audit --no-fund --cache .npm-cache --script-shell=powershell`, then rerun lint, typecheck, build and browser tests. The prior production build may still be serving on port 3000; it does not include this dashboard pass.
+
+The disposable local database checks use `apps/api/tests/postgres_bootstrap.sql`, `postgres_rls.sql`, and `postgres_projects_rls.sql` in that order after `alembic upgrade head`. The two-user API/Postgres tests are `test_profile_postgres.py` before the new SQL fixture changes a seeded name, then `test_dashboard_postgres.py` with an API login granted only the read and bounded-write roles. Hosted Supabase migrations and live account flows still require owner configuration and approval. See [project_initial_testing.md](project_initial_testing.md) for exact observed results and blockers.
 
 ## Codex setup
 
