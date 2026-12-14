@@ -4,18 +4,22 @@ from fastapi import FastAPI, Request
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.v1.profile import router as profile_router
+from app.api.v1.projects import router as projects_router
+from app.api.v1.preferences import router as preferences_router
 from app.core.config import get_settings
 
 
 app = FastAPI(docs_url=None, redoc_url=None, openapi_url=None)
 app.add_middleware(TrustedHostMiddleware, allowed_hosts=list(get_settings().allowed_hosts))
 app.include_router(profile_router)
+app.include_router(projects_router)
+app.include_router(preferences_router)
 
 
 @app.middleware("http")
-async def prevent_profile_cache(request: Request, call_next):
+async def prevent_private_api_cache(request: Request, call_next):
     response = await call_next(request)
-    if request.url.path.startswith("/api/v1/profile"):
+    if request.url.path.startswith("/api/v1/"):
         response.headers["Cache-Control"] = "private, no-store"
     return response
 

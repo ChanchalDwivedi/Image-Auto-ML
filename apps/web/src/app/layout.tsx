@@ -1,7 +1,6 @@
 import type { Metadata } from "next";
 import { Geist, Inter } from "next/font/google";
-import { SiteHeader } from "@/components/site-header";
-import { SiteFooter } from "@/components/site-footer";
+import { SiteChrome } from "@/components/site-chrome";
 import "./globals.css";
 
 const geist = Geist({ subsets: ["latin"], variable: "--font-geist", display: "swap" });
@@ -15,6 +14,6 @@ export const metadata: Metadata = {
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
   return <html lang="en" className={`${geist.variable} ${inter.variable}`} suppressHydrationWarning><body>
     <a className="skip-link" href="#main-content">Skip to content</a>
-    <SiteHeader />{children}<SiteFooter />
+    <SiteChrome>{children}</SiteChrome>
   </body></html>;
 }
