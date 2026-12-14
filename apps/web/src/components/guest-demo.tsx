@@ -1,6 +1,7 @@
 "use client";
 
 import { useRef, useState, type FormEvent } from "react";
+import Link from "next/link";
 import { ArrowRight, Plus, RotateCcw, Trash2 } from "lucide-react";
 import { architectures } from "@/lib/site-data";
 import { Button } from "@/components/ui/button";
@@ -16,7 +17,6 @@ export function GuestDemo() {
   const [selected, setSelected] = useState<string[]>([]);
   const [errors, setErrors] = useState<string[]>([]);
   const [preview, setPreview] = useState<Preview | null>(null);
-  const [registerNotice, setRegisterNotice] = useState(false);
   const nextId = useRef(3);
 
   function updateClass(id: number, key: "name" | "description", value: string) {
@@ -37,13 +37,11 @@ export function GuestDemo() {
     setSelected([]);
     setErrors([]);
     setPreview(null);
-    setRegisterNotice(false);
     nextId.current = 3;
   }
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    setRegisterNotice(false);
     const problems = validateGuestDemo(projectName, classes, selected);
     setErrors(problems);
     if (problems.length) { setPreview(null); return; }
@@ -66,7 +64,7 @@ export function GuestDemo() {
       {errors.length > 0 && <div className="form-errors" role="alert"><strong>Please fix:</strong><ul>{errors.map((error) => <li key={error}>{error}</li>)}</ul></div>}
       <div className="form-actions"><Button type="submit">Preview selections <ArrowRight size={16} aria-hidden="true" /></Button></div>
     </form>
-    <div className="preview-result" aria-live="polite">{preview ? <><span className="panel-label">Local preview only</span><h4>{preview.projectName}</h4><p>{preview.classes.length} described classes · {preview.architectures.length} selected architecture{preview.architectures.length === 1 ? "" : "s"}</p><ul>{preview.classes.map((item) => <li key={item.name}><strong>{item.name}:</strong> {item.description}</li>)}</ul><p className="selected-list">Selected: {preview.architectures.join(", ")}</p><p className="preview-disclaimer">No data was sent or saved. Registration and model training are not available yet.</p><Button type="button" variant="outline" size="small" onClick={() => setRegisterNotice(true)}>Register to train later</Button>{registerNotice && <p className="register-notice" role="status">Registration is not connected yet. Your preview remains only in this browser session.</p>}</> : <><span className="panel-label">Empty preview</span><p>Complete the form to see a local summary of your choices. No model will be created.</p></>}</div>
+    <div className="preview-result" aria-live="polite">{preview ? <><span className="panel-label">Local preview only</span><h4>{preview.projectName}</h4><p>{preview.classes.length} described classes · {preview.architectures.length} selected architecture{preview.architectures.length === 1 ? "" : "s"}</p><ul>{preview.classes.map((item) => <li key={item.name}><strong>{item.name}:</strong> {item.description}</li>)}</ul><p className="selected-list">Selected: {preview.architectures.join(", ")}</p><p className="preview-disclaimer">No data was sent or saved. Your demo choices do not transfer to registration. Model training is not available yet.</p><Button asChild variant="outline" size="small"><Link href="/register">Register for later access</Link></Button></> : <><span className="panel-label">Empty preview</span><p>Complete the form to see a local summary of your choices. No model will be created.</p></>}</div>
     </div>
   </div></section>;
 }

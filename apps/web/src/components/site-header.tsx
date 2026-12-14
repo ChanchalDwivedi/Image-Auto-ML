@@ -9,7 +9,6 @@ import { ThemeSelect } from "@/components/theme-select";
 
 export function SiteHeader() {
   const [menuOpen, setMenuOpen] = useState(false);
-  const [loginNotice, setLoginNotice] = useState(false);
 
   function closeMenu() {
     setMenuOpen(false);
@@ -30,8 +29,8 @@ export function SiteHeader() {
           </nav>
           <div className="header-actions">
             <ThemeSelect />
-            <Button className="login-control" variant="outline" size="small" onClick={() => setLoginNotice(true)}>Login</Button>
-            <Button className="get-started-control" size="small" asChild><Link href="/#demo">Get Started <ArrowUpRight size={15} aria-hidden="true" /></Link></Button>
+            <Button className="login-control" variant="outline" size="small" asChild><Link href="/login">Login</Link></Button>
+            <Button className="get-started-control" size="small" asChild><Link href="/register">Get Started <ArrowUpRight size={15} aria-hidden="true" /></Link></Button>
             <button className="menu-toggle" type="button" aria-label={menuOpen ? "Close menu" : "Open menu"} aria-expanded={menuOpen} aria-controls="mobile-navigation" onClick={() => setMenuOpen(!menuOpen)}>
               {menuOpen ? <X size={21} aria-hidden="true" /> : <Menu size={21} aria-hidden="true" />}
             </button>
@@ -41,14 +40,10 @@ export function SiteHeader() {
           {homeSections.map((item) => <Link key={item.href} href={item.href} onClick={closeMenu}>{item.label}</Link>)}
           <Link href="/about" onClick={closeMenu}>About</Link>
           <Link href="/contact" onClick={closeMenu}>Contact</Link>
-          <Link href="/#demo" onClick={closeMenu}>Get Started</Link>
-          <button type="button" onClick={() => { setLoginNotice(true); closeMenu(); }}>Login</button>
+          <Link href="/register" onClick={closeMenu}>Get Started</Link>
+          <Link href="/login" onClick={closeMenu}>Login</Link>
         </nav>}
       </header>
-      {loginNotice && <div className="site-notice" role="status">
-        <span>Login is not available yet. Explore the guest demo while authentication is being built.</span>
-        <button type="button" aria-label="Dismiss login notice" onClick={() => setLoginNotice(false)}><X size={17} aria-hidden="true" /></button>
-      </div>}
     </>
   );
 }

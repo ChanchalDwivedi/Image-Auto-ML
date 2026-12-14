@@ -25,7 +25,41 @@ npm run start --workspace apps/web --script-shell=powershell
 npm run test:e2e --script-shell=powershell
 ```
 
-The browser test uses installed Chrome and saves ignored screenshots under `apps/web/test-results/`. The guest demo is browser-only and does not train or save a model. Authentication, contact delivery, video, robot, chatbot, PWA, and the ML backend remain future work; the site labels illustrative or pending content accordingly. Legal pages are drafts for owner review.
+The browser test uses installed Chrome and saves ignored screenshots under `apps/web/test-results/`. The guest demo is browser-only and does not train or save a model. Account code is present but requires owner Supabase configuration and live-flow verification. Contact delivery, video, robot, chatbot, PWA, and the ML backend remain future work. Legal pages are drafts for owner review.
+
+## Authentication setup and limits
+
+See [docs/auth_contract.md](docs/auth_contract.md) for the trust boundaries. Copy `apps/web/.env.example` to ignored `apps/web/.env.local`, then supply a real Supabase project URL, publishable key, canonical site origin, a random server-only recovery signing secret of at least 32 characters, and the server-only FastAPI URL. Blank values keep auth disabled. Restart or rebuild Next.js after changing `NEXT_PUBLIC_*` values. Never put a service role key in the browser or commit secrets.
+
+In the Supabase project, enable email confirmation and asymmetric JWT signing keys. Set the Auth Site URL to the canonical site origin and allow the exact `/auth/callback` return path (including its intended query parameters). Configure the Confirm signup and Reset password email templates for SSR token-hash links, respectively:
+
+```html
+<a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=email">Confirm email</a>
+<a href="{{ .SiteURL }}/auth/callback?token_hash={{ .TokenHash }}&type=recovery">Reset password</a>
+```
+
+Recovery deliberately requires a verified `recovery` token hash; adding `type=recovery` to an OAuth code cannot open the reset form. Email confirmation returns to login rather than silently signing in the browser that opened the link. Google sign-in uses Supabase's Google provider with no extra requested scopes; the owner must configure and test its consent and redirect settings. Supabase Auth handles passwords, email delivery, rate limits, and session revocation. Global sign-out after password reset revokes refresh tokens; already issued access tokens remain valid until expiry.
+
+The API uses Python 3.11 as the blueprint baseline. Local checks used available Python 3.12 because 3.11 was absent. After approval for package installation, create an ignored virtual environment and install the pinned API dependencies:
+
+```powershell
+python -m venv apps/api/.venv
+& 'apps/api/.venv/Scripts/python.exe' -m pip install -e 'apps/api[test]'
+```
+
+Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_JWT_AUDIENCE`, `API_ALLOWED_HOSTS`, and `DATABASE_URL` from `apps/api/.env.example` as process environment variables or through a secret manager. `API_ALLOWED_HOSTS` must list the exact deployed hostnames; its default permits only local testing. The API requires a dedicated database login that can assume the migration's SELECT-only `image_automl_api` role. It cannot use a service role key or a migration/admin connection at runtime. Start locally with:
+
+```powershell
+& 'apps/api/.venv/Scripts/python.exe' -m uvicorn app.main:app --app-dir apps/api --host 127.0.0.1 --port 8000
+```
+
+The Alembic migration is the authority for `profiles`, `user_roles`, the signup trigger, grants, and RLS. Apply it to a configured Supabase database only after owner approval and a backup:
+
+```powershell
+& 'apps/api/.venv/Scripts/alembic.exe' -c apps/api/alembic.ini upgrade head
+```
+
+Unit checks: `npm run test --script-shell=powershell` and `& 'apps/api/.venv/Scripts/python.exe' -m pytest apps/api/tests/test_auth.py apps/api/tests/test_profile.py -q`. Production browser checks use the build/start/test:e2e commands above. `apps/api/tests/postgres_bootstrap.sql` and `postgres_rls.sql` are for an isolated disposable Postgres instance, not a live Supabase project. Live signup email, resend, recovery, Google OAuth, session refresh/revocation, and provider-backed two-user denial remain release gates until the owner configures services and test accounts.
 
 ## Codex setup
 
@@ -38,8 +72,8 @@ The browser test uses installed Chrome and saves ignored screenshots under `apps
 
 Codex's project discovery path is `.agents/skills/`. The two new skills there are `automated-ml-pipeline` for the description-to-classifier workflow and `feature-completion-check` for connected feature acceptance. Read [docs/skill_registry.md](docs/skill_registry.md) for the external skill audit, installed versions, licensing limits, script dependencies, and use decisions. Existing user-level skills remain available; no external skill was installed in this project. If the new skills do not appear, restart Codex.
 
-The eight project agents consolidate the existing project configuration; no extra user-level project agents were found during the setup check. No cloud services, API keys, spending, or deployment were used for the public-site work. Owner approval is required before future installs, spending, destructive actions, commits, pushes, or deployment.
+The eight project agents consolidate the existing project configuration; no extra user-level project agents were found during the setup check. No cloud services, API keys, spending, or deployment were used for the public-site or auth code work. Owner approval is required before future installs, spending, destructive actions, commits, pushes, or deployment.
 
 ## Owner inputs before launch
 
-Confirm product branding, contact details and a delivery channel, legal notices, and the later demo video. The site's current placeholder controls and draft pages identify these as pending.
+Confirm product branding, contact details and a delivery channel, legal notices, and the later demo video. Configure Supabase Auth/Postgres, confirmation email delivery, asymmetric JWT keys, Google OAuth, exact redirects, and least-privilege database credentials; provide two test accounts. The site labels unavailable or draft content accordingly.

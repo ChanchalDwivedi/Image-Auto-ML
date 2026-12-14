@@ -88,8 +88,7 @@ test("navigation, theme, and guest demo work without a backend", async () => {
   await page.getByRole("button", { name: /Preview selections/ }).click();
   assert.match(await page.locator(".preview-result").innerText(), /Local preview only/);
   assert.match(await page.locator(".preview-result").innerText(), /No data was sent or saved/);
-  await page.getByRole("button", { name: /Register to train later/ }).click();
-  assert.match(await page.getByRole("status").last().innerText(), /Registration is not connected yet/);
+  assert.equal(await page.getByRole("link", { name: /Register for later access/ }).getAttribute("href"), "/register");
   await page.getByRole("button", { name: "Reset" }).click();
   assert.equal(await page.getByLabel("Project name").inputValue(), "");
   assert.match(await page.locator(".preview-result").innerText(), /Empty preview/);
@@ -97,8 +96,7 @@ test("navigation, theme, and guest demo work without a backend", async () => {
 
   await page.getByRole("button", { name: "Play preview video" }).click();
   assert.match(await page.getByRole("status").last().innerText(), /video is not available yet/);
-  await page.getByRole("button", { name: "Login", exact: true }).first().click();
-  assert.match(await page.getByRole("status").first().innerText(), /Login is not available yet/);
+  assert.equal(await page.getByRole("link", { name: "Login", exact: true }).first().getAttribute("href"), "/login");
 
   const screenshotDir = path.resolve("test-results");
   await mkdir(screenshotDir, { recursive: true });
