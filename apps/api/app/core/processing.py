@@ -1,0 +1,128 @@
+"""Persistent processing job state and event access.
+
+The tables are intentionally owned by the database migration layer. This module
+keeps queue dispatch optional at import time so API startup remains safe when the
+worker dependency or Valkey is not configured.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy import text
+
+from app.core.config import Settings
+from app.core.database import user_connection
+
+
+def _job(connection, user_id: UUID, project_id: UUID) -> dict[str, Any]:
+    row = connection.execute(text("""
+        SELECT j.id, j.project_id, j.status, j.stage, j.completed_count, j.total_count, j.activity,
+               CASE WHEN j.started_at IS NULL THEN NULL ELSE EXTRACT(EPOCH FROM (COALESCE(j.finished_at, now()) - j.started_at))::int END AS elapsed_seconds,
+               j.started_at, j.finished_at,
+               j.heartbeat_at, j.attempt, j.error_code, j.error_message,
+               j.created_at, j.updated_at
+        FROM public.processing_jobs j
+        JOIN public.projects p ON p.id = j.project_id
+        WHERE j.project_id = :project_id AND p.owner_id = :user_id
+        ORDER BY j.created_at DESC LIMIT 1
+    """), {"project_id": project_id, "user_id": user_id}).mappings().one_or_none()
+    if row is None:
+        raise HTTPException(status_code=404, detail="Processing job not found")
+    return dict(row)
+
+
+def create_or_get_job(settings: Settings, user_id: UUID, project_id: UUID, idempotency_key: str) -> dict[str, Any]:
+    with user_connection(settings, user_id, write=True) as connection:
+        project = connection.execute(text("""
+            SELECT id, status FROM public.projects
+            WHERE id = :project_id AND owner_id = :user_id AND status IN ('draft', 'failed', 'cancelled')
+            FOR UPDATE
+        """), {"project_id": project_id, "user_id": user_id}).mappings().one_or_none()
+        if project is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        existing = connection.execute(text("""
+            SELECT id, project_id, status, stage, completed_count, total_count, activity,
+                   CASE WHEN started_at IS NULL THEN NULL ELSE EXTRACT(EPOCH FROM (COALESCE(finished_at, now()) - started_at))::int END AS elapsed_seconds,
+                   started_at, finished_at, heartbeat_at,
+                   attempt, error_code, error_message, created_at, updated_at
+            FROM public.processing_jobs
+            WHERE project_id = :project_id AND idempotency_key = :idempotency_key
+        """), {"project_id": project_id, "idempotency_key": idempotency_key}).mappings().one_or_none()
+        if existing:
+            result = dict(existing)
+            result["_existing"] = True
+            return result
+        row = connection.execute(text("""
+            INSERT INTO public.processing_jobs
+              (project_id, idempotency_key, status, stage, attempt)
+            VALUES (:project_id, :idempotency_key, 'queued', 'queued', 0)
+            RETURNING id, project_id, status, stage, completed_count, total_count, activity,
+                      CASE WHEN started_at IS NULL THEN NULL ELSE EXTRACT(EPOCH FROM (COALESCE(finished_at, now()) - started_at))::int END AS elapsed_seconds,
+                      started_at, finished_at,
+                      heartbeat_at, attempt, error_code, error_message, created_at, updated_at
+        """), {"project_id": project_id, "idempotency_key": idempotency_key}).mappings().one()
+        connection.execute(text("""
+            UPDATE public.projects SET status = 'queued', updated_at = now()
+            WHERE id = :project_id AND owner_id = :user_id
+        """), {"project_id": project_id, "user_id": user_id})
+        result = dict(row)
+        result["_existing"] = False
+        return result
+
+
+def read_job(settings: Settings, user_id: UUID, project_id: UUID) -> dict[str, Any]:
+    with user_connection(settings, user_id) as connection:
+        return _job(connection, user_id, project_id)
+
+
+def read_events(settings: Settings, user_id: UUID, project_id: UUID, after: int = 0) -> list[dict[str, Any]]:
+    with user_connection(settings, user_id) as connection:
+        _job(connection, user_id, project_id)
+        rows = connection.execute(text("""
+            SELECT sequence, event_type, stage, message, payload, created_at
+            FROM public.processing_events
+            WHERE project_id = :project_id AND sequence > :after
+            ORDER BY sequence ASC LIMIT 200
+        """), {"project_id": project_id, "after": after}).mappings().all()
+    return [dict(row) for row in rows]
+
+
+def request_transition(settings: Settings, user_id: UUID, project_id: UUID, action: str) -> dict[str, Any]:
+    if action not in {"cancel", "retry"}:
+        raise ValueError("Unsupported processing action")
+    with user_connection(settings, user_id, write=True) as connection:
+        job = connection.execute(text("""
+            SELECT j.id, j.status FROM public.processing_jobs j
+            JOIN public.projects p ON p.id = j.project_id
+            WHERE j.project_id = :project_id AND p.owner_id = :user_id
+            ORDER BY j.created_at DESC LIMIT 1 FOR UPDATE
+        """), {"project_id": project_id, "user_id": user_id}).mappings().one_or_none()
+        if job is None:
+            raise HTTPException(status_code=404, detail="Processing job not found")
+        if action == "cancel" and job["status"] not in {"queued", "processing"}:
+            raise HTTPException(status_code=409, detail="Job cannot be cancelled in its current state")
+        if action == "retry" and job["status"] not in {"failed", "cancelled"}:
+            raise HTTPException(status_code=409, detail="Only failed or cancelled jobs can be retried")
+        next_status = "cancelled" if action == "cancel" else "queued"
+        next_stage = "cancel_requested" if action == "cancel" else "queued"
+        row = connection.execute(text("""
+            UPDATE public.processing_jobs
+            SET status = :status, stage = :stage, updated_at = now(),
+                attempt = attempt + CASE WHEN :status = 'queued' THEN 1 ELSE 0 END,
+                finished_at = CASE WHEN :status = 'cancelled' THEN now() ELSE NULL END
+            WHERE id = :id
+            RETURNING id, project_id, status, stage, completed_count, total_count, activity,
+                      CASE WHEN started_at IS NULL THEN NULL ELSE EXTRACT(EPOCH FROM (COALESCE(finished_at, now()) - started_at))::int END AS elapsed_seconds,
+                      started_at, finished_at,
+                      heartbeat_at, attempt, error_code, error_message, created_at, updated_at
+        """), {"status": next_status, "stage": next_stage, "id": job["id"]}).mappings().one()
+        connection.execute(text("""
+            UPDATE public.projects SET status = :status, updated_at = now()
+            WHERE id = :project_id AND owner_id = :user_id
+        """), {"status": next_status, "project_id": project_id, "user_id": user_id})
+        return dict(row)

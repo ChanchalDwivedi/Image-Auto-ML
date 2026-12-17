@@ -4,7 +4,9 @@ from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+
+from app.schemas.analysis import AnalysisResult, Architecture
 
 
 ProjectStatus = Literal["draft", "queued", "processing", "completed", "partially_completed", "failed", "cancelled"]
@@ -35,6 +37,93 @@ class ProjectResponse(BaseModel):
 
 class ProjectDetailResponse(ProjectResponse):
     classes: list[ProjectClassResponse]
+    revision: int = Field(default=1, ge=1)
+    input_version: int = Field(default=1, ge=1)
+
+
+class DraftClassInput(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=2, max_length=100)
+    description: str = Field(min_length=20, max_length=1000)
+
+    @field_validator("name")
+    @classmethod
+    def clean_name(cls, value: str) -> str:
+        result = " ".join(value.split())
+        if len(result) < 2:
+            raise ValueError("Class name needs at least two visible characters")
+        return result
+
+    @field_validator("description")
+    @classmethod
+    def clean_description(cls, value: str) -> str:
+        result = value.strip()
+        if len(result) < 20:
+            raise ValueError("Describe visible traits in at least 20 characters")
+        return result
+
+
+class DraftInputs(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    name: str = Field(min_length=1, max_length=200)
+    classes: list[DraftClassInput] = Field(min_length=2, max_length=5)
+
+    @field_validator("name")
+    @classmethod
+    def clean_project_name(cls, value: str) -> str:
+        result = " ".join(value.split())
+        if not result:
+            raise ValueError("Enter a project name")
+        return result
+
+    @model_validator(mode="after")
+    def distinct_classes(self) -> "DraftInputs":
+        labels = [item.name.casefold() for item in self.classes]
+        if len(set(labels)) != len(labels):
+            raise ValueError("Class names must be distinct, ignoring case")
+        return self
+
+
+class DraftPatch(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    expected_revision: int = Field(ge=1)
+    name: str | None = Field(default=None, min_length=1, max_length=200)
+    classes: list[DraftClassInput] | None = None
+    selected_architectures: list[Architecture] | None = Field(default=None, max_length=5)
+
+    @model_validator(mode="after")
+    def valid_patch(self) -> "DraftPatch":
+        if all(field not in self.model_fields_set for field in ("name", "classes", "selected_architectures")):
+            raise ValueError("No draft change provided")
+        if self.name is not None:
+            self.name = DraftInputs.clean_project_name(self.name)
+        if self.classes is not None:
+            if not 2 <= len(self.classes) <= 5:
+                raise ValueError("Use between two and five classes")
+            labels = [item.name.casefold() for item in self.classes]
+            if len(labels) != len(set(labels)):
+                raise ValueError("Class names must be distinct, ignoring case")
+        if self.selected_architectures is not None and len(set(self.selected_architectures)) != len(self.selected_architectures):
+            raise ValueError("Select each architecture once")
+        return self
+
+
+class AnalysisEnvelope(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    id: UUID
+    input_version: int
+    fingerprint: str
+    model: str
+    result: AnalysisResult
+    confirmed_at: datetime | None
+
+
+class DraftResponse(ProjectDetailResponse):
+    analysis: AnalysisEnvelope | None = None
 
 
 class ProjectListResponse(BaseModel):

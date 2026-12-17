@@ -12,6 +12,7 @@ from app.core.database import user_connection
 _SORT = {"created_at": "p.created_at", "updated_at": "p.updated_at", "name": "p.name", "status": "p.status"}
 _BASE = """
     SELECT p.id, p.name, p.status, p.created_at, p.updated_at,
+           p.revision, p.input_version, p.selected_architectures AS architectures,
            (SELECT count(*) FROM public.project_classes c WHERE c.project_id = p.id) AS class_count
     FROM public.projects p
 """

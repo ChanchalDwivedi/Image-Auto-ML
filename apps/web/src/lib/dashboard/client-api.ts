@@ -7,7 +7,7 @@ export class DashboardApiError extends Error {
   }
 }
 
-export async function dashboardRequest<T>(path: string, options: { method?: "GET" | "PUT" | "PATCH"; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+export async function dashboardRequest<T>(path: string, options: { method?: "GET" | "POST" | "PUT" | "PATCH"; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
   const response = await fetch(`/dashboard/api/v1/${path}`, {
     method: options.method ?? "GET", body: options.body === undefined ? undefined : JSON.stringify(options.body),
     headers: options.body === undefined ? undefined : { "Content-Type": "application/json" },

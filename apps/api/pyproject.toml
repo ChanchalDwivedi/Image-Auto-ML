@@ -20,6 +20,7 @@ dependencies = [
 
 [project.optional-dependencies]
 test = ["pytest==9.2.0"]
+worker = ["celery==5.6.0", "redis==7.1.0"]
 
 [tool.setuptools.packages.find]
 where = ["."]
