@@ -8,8 +8,20 @@ type RouteContext = { params: Promise<{ path: string[] }> };
 
 function allowedPath(parts: string[], method: string): string | null {
   const path = parts.join("/");
+  const processingPath = parts.length >= 4 && parts[0] === "v1" && parts[1] === "projects" && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "processing" && (parts.length === 4 || (parts.length === 5 && ["events", "stream"].includes(parts[4])));
+  if (method === "GET" && processingPath) return `/api/${path}`;
+  const evaluationPath = parts.length >= 4 && parts[0] === "v1" && parts[1] === "projects" && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "evaluation" && (parts.length === 4 || (parts.length === 5 && parts[4] === "latest"));
+  if (method === "GET" && evaluationPath) return `/api/${path}`;
+  const modelPath = parts.length === 6 && parts[0] === "v1" && parts[1] === "projects" && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "models" && parts[4].length > 0 && /^[0-9a-fA-F-]{36}$/.test(parts[5]);
+  if (method === "GET" && modelPath) return `/api/${path}`;
   if (method === "GET" && ["v1/dashboard/summary", "v1/projects", "v1/profile", "v1/preferences"].includes(path)) return `/api/${path}`;
   if (method === "GET" && /^v1\/projects\/[0-9a-fA-F-]{36}$/.test(path)) return `/api/${path}`;
+  if (method === "GET" && /^v1\/projects\/[0-9a-fA-F-]{36}\/draft$/.test(path)) return `/api/${path}`;
+  if (method === "POST" && path === "v1/projects") return `/api/${path}`;
+  const processingMutation = parts.length >= 4 && parts[0] === "v1" && parts[1] === "projects" && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "processing" && (parts.length === 4 || (parts.length === 5 && ["cancel", "retry"].includes(parts[4])));
+  if (method === "POST" && processingMutation) return `/api/${path}`;
+  if (method === "PATCH" && /^v1\/projects\/[0-9a-fA-F-]{36}$/.test(path)) return `/api/${path}`;
+  if (method === "POST" && /^v1\/projects\/[0-9a-fA-F-]{36}\/(analyze|analysis\/confirm|train)$/.test(path)) return `/api/${path}`;
   if (method === "PATCH" && path === "v1/profile") return `/api/${path}`;
   if (method === "PATCH" && path === "v1/preferences") return `/api/${path}`;
   if (method === "PUT" && path === "v1/preferences") return `/api/${path}`;
@@ -37,9 +49,18 @@ async function forward(request: NextRequest, context: RouteContext): Promise<Nex
   try {
     const url = new URL(targetPath, origin);
     if (request.method === "GET") url.search = request.nextUrl.search;
+    const idempotencyKey = targetPath.endsWith("/processing") ? request.headers.get("idempotency-key") : null;
+    if (idempotencyKey && (idempotencyKey.length < 8 || idempotencyKey.length > 128)) {
+      return NextResponse.json({ detail: "Invalid request key" }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
+    }
     const response = await fetch(url, { method: request.method, body,
-      headers: { Authorization: `Bearer ${identity.accessToken}`, ...(body ? { "Content-Type": "application/json" } : {}) },
+      headers: { Authorization: `Bearer ${identity.accessToken}`, ...(body ? { "Content-Type": "application/json" } : {}),
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}) },
       cache: "no-store", signal: AbortSignal.timeout(5000) });
+    if (targetPath.endsWith("/processing/stream")) {
+      return new NextResponse(response.body, { status: response.status,
+        headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "Connection": "keep-alive" } });
+    }
     const content = await response.text();
     if (content.length > 200000) throw new Error("oversized API response");
     return new NextResponse(content, { status: response.status,
@@ -50,5 +71,6 @@ async function forward(request: NextRequest, context: RouteContext): Promise<Nex
 }
 
 export const GET = forward;
+export const POST = forward;
 export const PATCH = forward;
 export const PUT = forward;

@@ -248,6 +248,41 @@ The new Next dashboard UI and same-origin server proxy are coded, but TanStack Q
 
 The existing Security/QA specialist independently reviewed source read-only. It found old-account identity UI after a session switch, an ignored global sign-out error after password change, missing mobile drawer focus/Escape/inert handling, silent preference save failures, and a full-object preference write race. The main thread fixed these with immediate old-UI hiding and full reload, checked sign-out result, focus transfer/trap/return and inert background, visible alerts, pending controls, and field-specific validated PATCH with narrow SQL updates. The reviewer performed a read-only source retest and found no remaining concrete defect in the revised paths. It made no edits and ran no tests; the main thread reran lint, 13 frontend unit tests, 10 isolated API tests and 3 connected local API/Postgres tests after affected fixes. Browser and hosted-service review limits remain above.
 
+### Processing pipeline contract pass (2026-12-18)
+
+| Command or check | Observed result |
+| --- | --- |
+| `py_compile` for processing API, schemas, worker boundary, and migration | Exit 0. |
+| Disposable Postgres 17 bootstrap plus `alembic upgrade head` | Exit 0; migration head is `20261218_0004`, and both `processing_jobs` and `processing_events` exist. |
+| `Set-Location apps/web; ..\\..\\node_modules\\.bin\\tsc.cmd --noEmit --pretty false` | Exit 0 after narrowing the same-origin proxy allowlist for processing routes. |
+| `Set-Location apps/web; ..\\..\\node_modules\\.bin\\eslint.cmd .` | Exit 0. |
+| `Set-Location apps/web; ..\\..\\node_modules\\.bin\\next.cmd build` | Exit 0; project detail/status routes compiled. |
+| API regression suite: `pytest -q apps/api/tests/test_wizard_schemas.py apps/api/tests/test_ai_analysis.py apps/api/tests/test_auth.py apps/api/tests/test_profile.py apps/api/tests/test_dashboard_contract.py` | Exit 0: 24 passed, 1 existing Starlette/httpx deprecation warning. |
+| Attempted `pip install celery==5.6.0 redis==7.1.0` | Blocked by automatic approval review because this is a new environment installation. No installation occurred. |
+| `pytest -q apps/api/tests/test_data_security.py apps/api/tests/test_wizard_schemas.py apps/api/tests/test_ai_analysis.py` | Exit 0: 18 pure validation/AI contract tests passed, including conservative license decisions, private URL rejection, image signature/size checks, deterministic group-aware split coverage, and mocked Gemini parsing. |
+| `pytest -q apps/api/tests/test_ml_registry.py` | Exit 0: 3 ML registry/training-contract tests passed. The five architecture specifications, head replacement contract, CPU bounds, deterministic seed/config, and safe checkpoint metadata were checked. Real model construction/training was not claimed because PyTorch and Torchvision are absent. |
+| `pytest -q apps/api/tests/test_evaluation.py` | Exit 0: 3 evaluation tests passed for metrics, confusion data, deterministic ranking, tie handling, and missing benchmark behavior. |
+| Disposable Postgres `alembic upgrade head` after evaluation migration | Exit 0: head `20261218_0005`; `evaluation_runs` and `evaluation_benchmarks` tables exist with owner-scoped read policies. |
+| `pytest -q apps/api/tests/test_evaluation.py apps/api/tests/test_ml_registry.py apps/api/tests/test_data_security.py apps/api/tests/test_wizard_schemas.py apps/api/tests/test_ai_analysis.py apps/api/tests/test_auth.py apps/api/tests/test_profile.py apps/api/tests/test_dashboard_contract.py` | Exit 0: 34 tests passed, 1 existing Starlette/httpx deprecation warning. |
+| `Set-Location apps/web; ..\\..\\node_modules\\.bin\\next.cmd build` after comparison integration | Exit 0: dashboard project detail and comparison code compiled and production routes generated. |
+
+The processing contract is durable and browser-independent at the database/API boundary. Start Processing returns a safe 503 until the owner approves the worker dependency installation and supplies a Valkey broker URL. Provider adapters, legal-license filtering, SSRF-safe downloads, image validation, deduplication, leakage-aware splits, ETL/EDA persistence, and worker execution remain blocked behind that worker/provider implementation; no dataset or training work is claimed.
+
+### Wizard completion pass (2026-12-18)
+
+| Command or check | Observed result |
+| --- | --- |
+| Owner-approved `npm install --save-exact --workspace apps/web @tanstack/react-query@5.108.7 --ignore-scripts --no-audit --no-fund --cache .npm-cache --script-shell=powershell` | Exit 0: 2 packages added; no scripts, audit, funding, or deployment actions. |
+| Disposable `image-automl-wizard-connected` Postgres 17: bootstrap, `alembic upgrade head`, bounded test login, `postgres_wizard_rls.sql` | Exit 0: migration reached head and output `WIZARD RLS PASS: two owners, draft writes, status denial, class isolation`. |
+| `TEST_DATABASE_URL=postgresql+psycopg://wizard_api_login@127.0.0.1:58259/postgres` plus test-only `TEST_DATABASE_ADMIN_URL=postgresql+psycopg://postgres@127.0.0.1:58259/postgres`; `apps/api/.venv/Scripts/python.exe -m pytest -q apps/api/tests/test_wizard_postgres.py` | Exit 0: 1 connected two-user wizard test passed; one existing Starlette/httpx deprecation warning. Admin URL was used only by the fixture to seed/remove temporary Auth rows; application requests used the bounded login. |
+| `apps/api/.venv/Scripts/python.exe -m pytest -q apps/api/tests/test_wizard_schemas.py apps/api/tests/test_ai_analysis.py` | Exit 0: schema and mocked Gemini checks passed (12 AI checks after the adapter review; wizard schema checks included in the isolated pass). No live Gemini request was made. |
+| `Set-Location apps/web; ..\\..\\node_modules\\.bin\\tsc.cmd --noEmit --pretty false` | Exit 0. |
+| `Set-Location apps/web; ..\\..\\node_modules\\.bin\\eslint.cmd .` | Exit 0. |
+| `Set-Location apps/web; node --experimental-strip-types --test tests/validation.test.mjs tests/auth.validation.test.mjs tests/recovery-cookie.test.mjs tests/dashboard.client.test.mjs` | Exit 0: 13 tests passed. |
+| `Set-Location apps/web; ..\\..\\node_modules\\.bin\\next.cmd build` | Exit 0: production build compiled, typechecked, generated 12 static pages, and included `/dashboard/projects/new`. |
+
+The wizard is now locally connected across Next.js, FastAPI, Postgres/RLS, and mocked Gemini contracts. Start Processing intentionally returns a truthful unavailable response until the processing worker contract exists. Live Gemini, hosted Supabase, email/OAuth, browser E2E, and independent Security/QA review of this wizard remain release gates. The disposable database was not used for hosted data.
+
 - Database: `apps/api/alembic/versions/20261214_0002_projects_preferences.py`; local RLS test `apps/api/tests/postgres_projects_rls.sql`.
 - API: `apps/api/app/core/database.py`, `project_data.py`, `preferences_data.py`; `apps/api/app/api/v1/profile.py`, `projects.py`, `preferences.py`; `apps/api/app/schemas/profile.py`, `projects.py`, `preferences.py`; `apps/api/app/main.py`; tests `apps/api/tests/test_dashboard_contract.py`, `test_dashboard_postgres.py`.
 - Web: `apps/web/src/lib/dashboard/**`, `apps/web/src/components/dashboard/**`, `apps/web/src/app/dashboard/**`, `apps/web/src/components/site-chrome.tsx`, `apps/web/src/app/layout.tsx`, `apps/web/tests/dashboard.client.test.mjs`, `apps/web/package.json` (test script only; TanStack is not installed).

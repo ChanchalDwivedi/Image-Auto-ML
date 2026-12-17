@@ -1,0 +1,61 @@
+"""Approved torchvision architecture registry.
+
+Imports of torch/torchvision are deferred so API validation remains usable on
+CPU-only installations where the ML optional dependencies are not installed.
+"""
+
+from dataclasses import dataclass
+from typing import Any, Callable
+
+
+@dataclass(frozen=True)
+class ArchitectureSpec:
+    id: str
+    display_name: str
+    torchvision_builder: str
+    weights_enum: str
+    weight_license: str
+    weight_version: str
+    input_size: tuple[int, int]
+    normalization_mean: tuple[float, float, float]
+    normalization_std: tuple[float, float, float]
+
+
+ARCHITECTURES: tuple[ArchitectureSpec, ...] = (
+    ArchitectureSpec("ResNet50", "ResNet50", "resnet50", "ResNet50_Weights.DEFAULT", "BSD-3-Clause", "torchvision-default", (224, 224), (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)),
+    ArchitectureSpec("EfficientNetV2-S", "EfficientNetV2-S", "efficientnet_v2_s", "EfficientNet_V2_S_Weights.DEFAULT", "Apache-2.0", "torchvision-default", (224, 224), (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)),
+    ArchitectureSpec("MobileNetV3-Large", "MobileNetV3-Large", "mobilenet_v3_large", "MobileNet_V3_Large_Weights.DEFAULT", "BSD-3-Clause", "torchvision-default", (224, 224), (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)),
+    ArchitectureSpec("ConvNeXt-Tiny", "ConvNeXt-Tiny", "convnext_tiny", "ConvNeXt_Tiny_Weights.DEFAULT", "Apache-2.0", "torchvision-default", (224, 224), (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)),
+    ArchitectureSpec("ViT-B/16", "ViT-B/16", "vit_b_16", "ViT_B_16_Weights.DEFAULT", "BSD-3-Clause", "torchvision-default", (224, 224), (0.485, 0.456, 0.406), (0.229, 0.224, 0.225)),
+)
+
+
+def get_architecture(architecture_id: str) -> ArchitectureSpec:
+    for spec in ARCHITECTURES:
+        if spec.id == architecture_id:
+            return spec
+    raise ValueError("Unsupported architecture")
+
+
+def build_model(architecture_id: str, class_count: int, *, pretrained: bool = True) -> Any:
+    """Build a classifier with a replaced head; requires approved ML extras."""
+    if class_count < 2:
+        raise ValueError("At least two classes are required")
+    spec = get_architecture(architecture_id)
+    try:
+        import torch.nn as nn
+        import torchvision.models as models
+    except ImportError as exc:
+        raise RuntimeError("PyTorch and torchvision are not installed") from exc
+    builder: Callable[..., Any] = getattr(models, spec.torchvision_builder)
+    weights = getattr(models, spec.weights_enum.split(".")[0]).DEFAULT if pretrained else None
+    model = builder(weights=weights)
+    if architecture_id == "ResNet50":
+        model.fc = nn.Linear(model.fc.in_features, class_count)
+    elif architecture_id == "MobileNetV3-Large":
+        model.classifier[-1] = nn.Linear(model.classifier[-1].in_features, class_count)
+    elif architecture_id in {"EfficientNetV2-S", "ConvNeXt-Tiny"}:
+        model.classifier[-1] = nn.Linear(model.classifier[-1].in_features, class_count)
+    else:
+        model.heads.head = nn.Linear(model.heads.head.in_features, class_count)
+    return model
