@@ -14,6 +14,26 @@ function allowedPath(parts: string[], method: string): string | null {
   if (method === "GET" && evaluationPath) return `/api/${path}`;
   const modelPath = parts.length === 6 && parts[0] === "v1" && parts[1] === "projects" && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "models" && parts[4].length > 0 && /^[0-9a-fA-F-]{36}$/.test(parts[5]);
   if (method === "GET" && modelPath) return `/api/${path}`;
+  // Export and report reads are intentionally explicit: downloads must never
+  // turn this proxy into a general-purpose API forwarder.
+  const modelExportPath = parts.length === 8
+    && parts[0] === "v1"
+    && parts[1] === "projects"
+    && /^[0-9a-fA-F-]{36}$/.test(parts[2])
+    && parts[3] === "models"
+    && /^[0-9a-fA-F-]{36}$/.test(parts[4])
+    && parts[5] === "exports"
+    && /^[0-9a-fA-F-]{36}$/.test(parts[6])
+    && ["status", "download"].includes(parts[7]);
+  if (method === "GET" && modelExportPath) return `/api/${path}`;
+  const reportPath = parts.length === 6
+    && parts[0] === "v1"
+    && parts[1] === "projects"
+    && /^[0-9a-fA-F-]{36}$/.test(parts[2])
+    && parts[3] === "reports"
+    && ["dashboard", "dataset", "evaluation"].includes(parts[4])
+    && ["status", "download"].includes(parts[5]);
+  if (method === "GET" && reportPath) return `/api/${path}`;
   if (method === "GET" && ["v1/dashboard/summary", "v1/projects", "v1/profile", "v1/preferences"].includes(path)) return `/api/${path}`;
   if (method === "GET" && /^v1\/projects\/[0-9a-fA-F-]{36}$/.test(path)) return `/api/${path}`;
   if (method === "GET" && /^v1\/projects\/[0-9a-fA-F-]{36}\/draft$/.test(path)) return `/api/${path}`;

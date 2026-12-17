@@ -69,7 +69,11 @@ The dashboard source uses the blueprint-approved `@tanstack/react-query@5.108.7`
 
 Processing now has durable `processing_jobs` and `processing_events` records, owner-scoped API endpoints, idempotency, cancellation/retry transitions, bounded SSE polling, and a responsive status panel. Celery/Valkey integration is fail-closed until the owner approves installation of the pinned worker extra (`celery==5.6.0`, `redis==7.1.0`) and provides `VALKEY_URL`; no in-process fallback is used.
 
-The ML registry defines the five approved torchvision architectures and safe training/checkpoint contracts. Real model construction and training require owner-approved CPU packages (`torch` and `torchvision`) and a dataset-ready run; no weights were downloaded and no benchmark is claimed.
+The ML registry defines the five approved torchvision architectures and safe training/checkpoint contracts. Owner-approved CPU packages are installed locally; the MobileNetV3-Large and ResNet50 default weights were loaded for checks. No dataset training or benchmark is claimed.
+
+Authenticated model detail is available at `/dashboard/projects/{projectId}/models/{architecture}/{runId}` when an evaluation exists. It shows only stored metrics, confusion data, class metrics, aggregate dataset statistics, training history, technical metadata, and artifact availability; raw images and downloads remain unavailable.
+
+The export/report API routes are registered and optional `onnx`, `onnxruntime`, and `reportlab` packages are installed in the local API environment. A focused test verifies a small ONNX export against reference outputs, package contents, and a generated report. Real user exports and reports require a completed model run and private artifact storage/worker integration; no downloadable user artifact is available yet.
 
 The disposable local database checks use `apps/api/tests/postgres_bootstrap.sql`, `postgres_rls.sql`, and `postgres_projects_rls.sql` in that order after `alembic upgrade head`. The two-user API/Postgres tests are `test_profile_postgres.py` before the new SQL fixture changes a seeded name, then `test_dashboard_postgres.py` with an API login granted only the read and bounded-write roles. Hosted Supabase migrations and live account flows still require owner configuration and approval. See [project_initial_testing.md](project_initial_testing.md) for exact observed results and blockers.
 

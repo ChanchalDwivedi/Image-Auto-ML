@@ -17,6 +17,10 @@ def test_unknown_and_invalid_training_inputs_are_rejected():
     assert resource_check(requested_batch_size=16)["within_limit"] is True
 
 
-def test_model_build_is_truthful_when_optional_dependencies_are_absent():
-    with pytest.raises(RuntimeError, match="not installed"):
-        build_model("ResNet50", 2)
+def test_model_build_is_truthful_without_downloading_weights():
+    try:
+        model = build_model("ResNet50", 2, pretrained=False)
+    except RuntimeError as error:
+        assert "not installed" in str(error)
+    else:
+        assert model.fc.out_features == 2

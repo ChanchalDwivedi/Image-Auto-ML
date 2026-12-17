@@ -8,6 +8,7 @@ from app.api.v1.projects import router as projects_router
 from app.api.v1.processing import router as processing_router
 from app.api.v1.evaluation import router as evaluation_router
 from app.api.v1.model_dashboard import router as model_dashboard_router
+from app.api.v1.exports import router as exports_router
 from app.api.v1.preferences import router as preferences_router
 from app.core.config import get_settings
 
@@ -19,6 +20,7 @@ app.include_router(projects_router)
 app.include_router(processing_router)
 app.include_router(evaluation_router)
 app.include_router(model_dashboard_router)
+app.include_router(exports_router)
 app.include_router(preferences_router)
 
 
