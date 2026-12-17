@@ -21,6 +21,8 @@ dependencies = [
 [project.optional-dependencies]
 test = ["pytest==9.2.0"]
 worker = ["celery==5.6.0", "redis==7.1.0"]
+ml = ["torch==2.9.1", "torchvision==0.24.1"]
+exports = ["onnx==1.18.0", "onnxruntime==1.22.1", "reportlab==4.4.3"]
 
 [tool.setuptools.packages.find]
 where = ["."]
