@@ -17,4 +17,4 @@ def read_admin_overview(settings: Settings, user_id: UUID) -> dict[str, object]:
             .mappings().one_or_none()
     if row is None:
         raise HTTPException(status_code=403, detail="Admin access required")
-    return {**dict(row), "worker_available": False}
+    return {**dict(row), "worker_available": None}
