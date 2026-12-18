@@ -3,9 +3,10 @@
 import { useMemo, useState } from "react";
 import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, CartesianGrid, Legend } from "recharts";
 import type { ModelDetailData } from "./types";
+import { PlaygroundPanel } from "@/components/dashboard/playground/playground-panel";
 import ExportPanel from "@/components/dashboard/exports/export-panel";
 
-const tabs = ["Overview", "Training", "Confusion", "Class metrics", "Dataset", "Technical"] as const;
+const tabs = ["Overview", "Training", "Confusion", "Class metrics", "Dataset", "Technical", "Playground"] as const;
 type Tab = typeof tabs[number];
 const fmt = (value: number | null, digits = 3) => value === null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
 const metric = (label: string, value: string) => <div className="app-panel"><span className="panel-label">{label}</span><strong>{value}</strong></div>;
@@ -23,5 +24,6 @@ export default function ModelDetailPanel({ data }: { data: ModelDetailData }) {
     {tab === "Class metrics" ? <div className="app-panel"><h2>Class metrics</h2>{data.classes.length ? <div className="app-table-wrap"><table><caption>Measured metrics on the held-out test split.</caption><thead><tr><th scope="col">Class</th><th scope="col">Support</th><th scope="col">Precision</th><th scope="col">Recall</th><th scope="col">F1</th></tr></thead><tbody>{data.classes.map((item) => <tr key={item.label}><th scope="row">{item.label}</th><td>{item.support}</td><td>{fmt(item.precision)}</td><td>{fmt(item.recall)}</td><td>{fmt(item.f1)}</td></tr>)}</tbody></table><p className="app-muted">Strongest measured F1: {strongest?.label ?? "—"}; weakest: {weakest?.label ?? "—"}.</p></div> : <p className="app-muted">No class metrics were recorded.</p>}</div> : null}
     {tab === "Dataset" ? <div className="app-panel"><h2>Dataset summary</h2>{data.dataset.expired ? <p role="status">Raw dataset content expired; retained aggregate statistics remain available.</p> : null}<dl>{Object.entries(data.dataset.counts).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value ?? "—"}</dd></div>)}<div><dt>Splits</dt><dd>{Object.entries(data.dataset.splits).map(([key, value]) => `${key}: ${value ?? "—"}`).join(" · ") || "—"}</dd></div><div><dt>Dimensions</dt><dd>{data.dataset.dimensions ?? "—"}</dd></div><div><dt>Source / license</dt><dd>{data.dataset.source ?? "—"} / {data.dataset.license ?? "—"}</dd></div></dl></div> : null}
     {tab === "Technical" ? <div className="app-panel"><h2>Technical details</h2><dl><div><dt>Framework</dt><dd>{data.technical.framework ?? "—"}</dd></div><div><dt>Weights</dt><dd>{data.technical.weights ?? "—"}</dd></div><div><dt>Transfer learning</dt><dd>{data.technical.transfer_learning ?? "—"}</dd></div><div><dt>Seed</dt><dd>{data.technical.seed ?? "—"}</dd></div><div><dt>Artifact</dt><dd>{data.technical.artifact_available ? "Available" : "Unavailable"}</dd></div><div><dt>Retention</dt><dd>{data.technical.retention ?? "—"}</dd></div></dl><pre className="app-code">{JSON.stringify({ preprocess: data.technical.preprocess, class_map: data.technical.class_map, config: data.technical.config, hardware: data.technical.hardware, versions: data.technical.versions }, null, 2)}</pre></div> : null}
+    {tab === "Playground" ? <PlaygroundPanel projectId={data.project.id} models={data.technical.artifact_available ? [{ id: `${data.model.architecture}:${data.run.id}`, name: data.model.architecture, architecture: data.model.architecture, runId: data.run.id }] : []} defaultModelId={`${data.model.architecture}:${data.run.id}`} /> : null}
   </section>;
 }
