@@ -2,8 +2,10 @@ export type PublicAuthConfig = { url: string; key: string; siteOrigin: string };
 
 export function publicAuthConfig(): PublicAuthConfig | null {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
-  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
-  const site = process.env.NEXT_PUBLIC_SITE_URL;
+  // Accept the older Supabase anon-key name used by existing local setups.
+  const key = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
+  // Local development has a safe loopback default. Production must set its own origin.
+  const site = process.env.NEXT_PUBLIC_SITE_URL ?? "http://127.0.0.1:3000";
   if (!url || !key || !site) return null;
   try {
     const authUrl = new URL(url);
