@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Illustration } from "@/components/illustration";
 
 type ExportFormat = "pytorch" | "onnx" | "tflite";
 
@@ -22,7 +23,7 @@ export default function ExportPanel({ artifactAvailable, retention }: { artifact
       <p className="app-muted">Selected format: {format.toUpperCase()} · size and conversion status appear only after a real export job is recorded.</p>
       <button type="button" className="app-button app-button-primary" onClick={requestExport}>{available ? "Prepare export" : "Export unavailable"}</button>
       {message ? <p role="status" aria-live="polite">{message}</p> : null}
-      <div className="app-grid app-grid-three"><article><h3>Model package</h3><p className="app-muted">Model, class mapping, preprocessing, metadata, inference code, requirements, licenses, and README.</p><p>Status: {available ? "Ready for secured export" : "Waiting for verified artifact"}</p></article><article><h3>Reports</h3><p className="app-muted">Comparison, dataset technical, and individual evaluation PDFs use canonical stored values.</p><p>Status: {available ? "Available when report job is configured" : "Waiting for evaluation data"}</p></article><article><h3>Retention</h3><p className="app-muted">Artifacts expire after 30 days. Reports and metrics follow project retention.</p><p>{retention ? `Artifact expiry: ${retention}` : "Artifact expiry is not recorded."}</p></article></div>
+      {!available ? <Illustration className="state-illustration state-illustration-small" src="/illustrations/preparing-ai-model-download.svg" alt="" /> : null}<div className="app-grid app-grid-three"><article><h3>Model package</h3><p className="app-muted">Model, class mapping, preprocessing, metadata, inference code, requirements, licenses, and README.</p><p>Status: {available ? "Ready for secured export" : "Waiting for verified artifact"}</p></article><article><h3>Reports</h3><p className="app-muted">Comparison, dataset technical, and individual evaluation PDFs use canonical stored values.</p><p>Status: {available ? "Available when report job is configured" : "Waiting for evaluation data"}</p></article><article><h3>Retention</h3><p className="app-muted">Artifacts expire after 30 days. Reports and metrics follow project retention.</p><p>{retention ? `Artifact expiry: ${retention}` : "Artifact expiry is not recorded."}</p></article></div>
     </div>
   </section>;
 }

@@ -3,6 +3,8 @@
 from functools import lru_cache
 import os
 import re
+import sys
+from pathlib import Path
 from urllib.parse import urlsplit
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
@@ -55,8 +57,42 @@ class Settings(BaseModel):
         return f"{self.auth_issuer}/user"
 
 
+def load_dotenv() -> None:
+    """Load the ignored API .env file without overriding explicit process env.
+
+    Production should inject secrets through the process environment or a secret
+    manager. The local file fallback keeps the documented Windows development
+    command (`uvicorn ...`) consistent with the repository's `.env` setup.
+    """
+    # Tests supply their own explicit Settings/dependency overrides; never let a
+    # developer's ignored credentials or host allowlist alter those tests.
+    if "pytest" in sys.modules:
+        return
+    path = Path(__file__).resolve().parents[2] / ".env"
+    if not path.is_file():
+        return
+    try:
+        lines = path.read_text(encoding="utf-8").splitlines()
+    except OSError:
+        return
+    for line in lines:
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+        if line.startswith("export "):
+            line = line[7:].lstrip()
+        name, separator, value = line.partition("=")
+        if not separator or not re.fullmatch(r"[A-Z][A-Z0-9_]*", name.strip()):
+            continue
+        value = value.strip()
+        if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
+            value = value[1:-1]
+        os.environ.setdefault(name.strip(), value)
+
+
 @lru_cache
 def get_settings() -> Settings:
+    load_dotenv()
     return Settings(
         supabase_url=os.getenv("SUPABASE_URL"),
         supabase_publishable_key=os.getenv("SUPABASE_PUBLISHABLE_KEY"),

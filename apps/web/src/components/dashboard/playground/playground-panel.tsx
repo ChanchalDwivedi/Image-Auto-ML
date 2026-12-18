@@ -1,6 +1,7 @@
 "use client";
 
-import { ChangeEvent, DragEvent, useMemo, useRef, useState } from "react";
+import { ChangeEvent, DragEvent, useRef, useState } from "react";
+import { Illustration } from "@/components/illustration";
 
 type ModelOption = { id: string; name: string; architecture: string; runId?: string };
 type Prediction = { label: string; probability: number };
@@ -25,7 +26,6 @@ export function PlaygroundPanel({ models, defaultModelId, projectId, inferencePa
   const [status, setStatus] = useState<"idle" | "running" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
 
-  const selected = useMemo(() => models.find((model) => model.id === modelId), [models, modelId]);
   const canRun = Boolean(file && modelId && (projectId || inferencePath));
 
   function choose(next: File | undefined) {
@@ -74,7 +74,7 @@ export function PlaygroundPanel({ models, defaultModelId, projectId, inferencePa
       {models.map((model) => <option key={model.id} value={model.id}>{model.name} · {model.architecture}{model.runId ? ` · ${model.runId}` : ""}</option>)}
     </select>
     <div role="button" tabIndex={0} onClick={() => inputRef.current?.click()} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") inputRef.current?.click(); }} onDragOver={(event) => event.preventDefault()} onDrop={onDrop} className="flex min-h-40 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-5 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-      {preview ? <img src={preview} alt={`Selected ${file?.name ?? "image"}`} className="max-h-48 rounded-lg object-contain" /> : <><span className="font-medium">Drop an image here</span><span className="mt-1 text-sm text-muted-foreground">or press Enter to browse · JPEG, PNG, WebP up to 10 MB</span></>}
+      {preview ? <Illustration src={preview} alt={`Selected ${file?.name ?? "image"}`} className="max-h-48 rounded-lg object-contain" width={640} height={480} /> : <><span className="font-medium">Drop an image here</span><span className="mt-1 text-sm text-muted-foreground">or press Enter to browse · JPEG, PNG, WebP up to 10 MB</span></>}
       <input ref={inputRef} type="file" accept={ACCEPTED.join(",")} onChange={onFileChange} className="sr-only" aria-label="Choose an image" />
     </div>
     {file && <div className="flex items-center justify-between gap-3 text-sm"><span className="truncate">{file.name}</span><button type="button" className="underline" onClick={() => { if (preview) URL.revokeObjectURL(preview); setFile(null); setPreview(null); setPredictions([]); }}>Remove</button></div>}

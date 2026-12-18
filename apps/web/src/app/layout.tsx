@@ -9,7 +9,8 @@ const inter = Inter({ subsets: ["latin"], variable: "--font-inter", display: "sw
 
 export const metadata: Metadata = {
   title: { default: "Image AutoML | Public preview", template: "%s | Image AutoML" },
-  description: "Explore the planned image classification workflow and a browser-only guest demo. Training is not available yet.",
+  description: "Explore the planned image classification workflow through a remote product demo. Training is not available yet.",
+  icons: { icon: "/brand/favicon.svg", apple: "/brand/application-icon-192.png" },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {

@@ -10,5 +10,5 @@ import { VioraCompanion } from "./robot/viora-companion";
 export function SiteChrome({ children }: { children: React.ReactNode }) {
   const protectedApp = usePathname().startsWith("/dashboard");
   useEffect(() => { if ("serviceWorker" in navigator) void navigator.serviceWorker.register("/sw.js", { scope: "/" }).catch(() => undefined); }, []);
-  return <><VioraCompanion />{!protectedApp && <SiteHeader />}{children}{!protectedApp && <><AssistantLauncher /><SiteFooter /></>}</>;
+  return <><VioraCompanion />{!protectedApp && <SiteHeader />}{children}<AssistantLauncher />{!protectedApp && <SiteFooter />}</>;
 }

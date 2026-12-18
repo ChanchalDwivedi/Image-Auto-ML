@@ -3,6 +3,7 @@
 import { use } from "react";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
+import { Illustration } from "@/components/illustration";
 import { dashboardRequest, displayDate, displayStatus } from "@/lib/dashboard/client-api";
 import type { ProjectDetail } from "@/lib/dashboard/types";
 import ProcessingPanel from "@/components/dashboard/processing-panel";
@@ -19,8 +20,8 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
   const comparisonMetrics: ComparisonMetric[] | undefined = evaluation.data?.models.map((model) => ({ model: model.architecture, status: "evaluated", accuracy: model.accuracy, macro_f1: model.macro_f1, weighted_f1: null, precision: model.macro_precision, recall: model.macro_recall, latency_ms: model.latency_ms_median, duration_seconds: model.duration_seconds, artifact_size_bytes: model.artifact_size_bytes, score: model.score }));
   const comparisonContext: ComparisonContext | undefined = evaluation.data ? { project_name: project.data?.name ?? "Project", run_id: evaluation.data.id, class_count: project.data?.class_count ?? 0, test_size: evaluation.data.test_size, hardware: String(evaluation.data.hardware.hardware ?? "Unknown"), precision: String(evaluation.data.hardware.precision ?? "Unknown"), batch_size: Number(evaluation.data.hardware.batch_size ?? 1), threads: Number(evaluation.data.hardware.threads ?? 1), warmup_runs: Number(evaluation.data.hardware.warmup_runs ?? 0), timing_runs: Number(evaluation.data.hardware.timing_runs ?? 0) } : undefined;
   return <div className="app-stack"><Link href="/dashboard/projects">← My Projects</Link>
-    {project.isPending ? <div className="app-state" role="status">Loading project…</div> : project.isError ?
-      <div className="app-state" role="alert">Project unavailable or could not be loaded. <button type="button" onClick={() => project.refetch()}>Retry</button></div> :
+    {project.isPending ? <div className="app-state" role="status"><Illustration className="state-illustration state-illustration-small" src="/illustrations/preparing-dataset.svg" alt="" />Loading project…</div> : project.isError ?
+      <div className="app-state" role="alert"><Illustration className="state-illustration state-illustration-small" src="/illustrations/access-denied.svg" alt="" />Project unavailable or could not be loaded. <button type="button" onClick={() => project.refetch()}>Retry</button></div> :
       <><div className="app-page-head"><div><span className="eyebrow">Project</span><h1>{project.data.name}</h1><p>Status: {displayStatus(project.data.status)}</p></div></div>
         <LifecycleActions id={id} name={project.data.name} status={project.data.status} />
         <ProcessingPanel id={id} projectStatus={project.data.status} />

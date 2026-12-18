@@ -18,7 +18,7 @@ type Fields = z.infer<typeof registerSchema>;
 export function RegisterForm() {
   const config = publicAuthConfig();
   const router = useRouter();
-  const [error, setError] = useState(false);
+  const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const { register, handleSubmit, control, formState: { errors, isSubmitting } } = useForm<Fields>({
     resolver: zodResolver(registerSchema),
@@ -33,7 +33,7 @@ export function RegisterForm() {
     const auth = browserAuth();
     if (!auth || !config) return;
     setPending(true);
-    setError(false);
+    setError(null);
     try {
       const callback = new URL("/auth/callback", config.siteOrigin);
       callback.searchParams.set("type", "email");
@@ -43,11 +43,14 @@ export function RegisterForm() {
         password: values.password,
         options: { data: { full_name: values.fullName }, emailRedirectTo: callback.toString() },
       });
-      if (authError) { setError(true); return; }
+      if (authError) {
+        setError(process.env.NODE_ENV === "development" ? authError.message : "Registration could not be started. Please try again later.");
+        return;
+      }
       try { sessionStorage.setItem("image-automl-pending-email", values.email); } catch { /* Storage may be blocked. */ }
       router.push("/verify-email");
-    } catch {
-      setError(true);
+    } catch (cause) {
+      setError(process.env.NODE_ENV === "development" && cause instanceof Error ? cause.message : "Registration could not be started. Please try again later.");
     } finally { setPending(false); }
   }
 
@@ -80,7 +83,7 @@ export function RegisterForm() {
         <label htmlFor="register-terms">I acknowledge the <Link href="/terms">Terms draft</Link> and <Link href="/privacy">Privacy draft</Link>.</label>
       </div>
       {errors.termsAccepted && <p id="register-terms-error" className="auth-field-error" role="alert">{errors.termsAccepted.message}</p>}
-      {error && <AuthMessage error>Registration could not be started. Please try again later.</AuthMessage>}
+      {error && <AuthMessage error>{error}</AuthMessage>}
       <button className="auth-submit" type="submit" disabled={!config || isSubmitting || pending}>{isSubmitting || pending ? "Creating account…" : "Create account"}</button>
     </form>
     <div className="auth-divider">or</div>

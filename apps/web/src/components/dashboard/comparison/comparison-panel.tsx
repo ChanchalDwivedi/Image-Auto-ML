@@ -32,7 +32,7 @@ function cardValue(row: ComparisonMetric | null, key: string): string {
 
 export default function ComparisonPanel({ context, metrics, isLoading = false, error = null, onRetry }: Props) {
   const [sort, setSort] = useState<{ key: SortKey; direction: "asc" | "desc" }>({ key: "score", direction: "desc" });
-  const rows = metrics ?? [];
+  const rows = useMemo(() => metrics ?? [], [metrics]);
   const sorted = useMemo(() => [...rows].sort((a, b) => {
     const left = a[sort.key];
     const right = b[sort.key];

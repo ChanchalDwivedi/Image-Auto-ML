@@ -19,7 +19,7 @@ export default function SettingsPage() {
       const saved = await dashboardRequest<Preferences>("preferences", { method: "PATCH", body: patch });
       queryClient.setQueryData<Preferences>(["preferences"], (current) => current ? { ...current, ...patch, updated_at: saved.updated_at } : saved);
       if (patch.theme) {
-        document.documentElement.dataset.theme = patch.theme === "system" ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : patch.theme;
+        document.documentElement.dataset.theme = patch.theme === "dark" ? "dark" : "light";
         try { localStorage.setItem("image-automl-theme", patch.theme); window.dispatchEvent(new Event("image-automl-theme-change")); } catch { /* Server preference remains authoritative. */ }
       }
     } catch { setSaveError(true); await preferences.refetch(); }
@@ -29,7 +29,7 @@ export default function SettingsPage() {
     {preferences.isPending ? <div className="app-state" role="status">Loading preferences…</div> : preferences.isError ?
       <div className="app-state" role="alert">Preferences could not be loaded. <button type="button" onClick={() => preferences.refetch()}>Retry</button></div> :
       <section className="app-panel"><h2>Appearance</h2>
-        <label className="app-field">Theme<select value={preferences.data.theme} disabled={saving} onChange={(event) => save({ theme: event.target.value as Preferences["theme"] })}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+        <label className="app-field">Theme<select value={preferences.data.theme === "dark" ? "dark" : "light"} disabled={saving} onChange={(event) => save({ theme: event.target.value as Preferences["theme"] })}><option value="light">Light</option><option value="dark">Dark</option></select></label>
         <label className="app-check"><input type="checkbox" checked={preferences.data.sidebar_collapsed} disabled={saving} onChange={(event) => save({ sidebar_collapsed: event.target.checked })} /> Collapse desktop sidebar</label>
         <label className="app-check"><input type="checkbox" checked={preferences.data.reduced_motion} disabled={saving} onChange={(event) => save({ reduced_motion: event.target.checked })} /> Reduce motion</label>
       </section>}

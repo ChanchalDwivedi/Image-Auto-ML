@@ -2,6 +2,7 @@
 
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { dashboardRequest } from "@/lib/dashboard/client-api";
+import { Illustration } from "@/components/illustration";
 
 type NotificationItem = { id: string; title: string; body: string; created_at: string; read_at: string | null };
 type NotificationResponse = { items: NotificationItem[] };
@@ -20,6 +21,6 @@ export function NotificationsList() {
   });
   if (query.isPending) return <div className="app-state" role="status">Loading notifications…</div>;
   if (query.isError) return <div className="app-state" role="alert">Notifications are not connected yet. Delivery and history will appear here after the service is configured.</div>;
-  if (!query.data?.items.length) return <div className="app-state" role="status">No notifications yet.</div>;
+  if (!query.data?.items.length) return <div className="app-state" role="status"><Illustration className="state-illustration state-illustration-small" src="/illustrations/no-notifications.svg" alt="" />No notifications yet.</div>;
   return <><div className="app-actions"><button type="button" className="app-button" onClick={() => mutation.mutate({})} disabled={mutation.isPending}>{mutation.isPending ? "Updating…" : "Mark all read"}</button></div>{mutation.isError ? <p role="alert" className="app-error">Could not update notifications. Try again.</p> : null}<ul className="app-notification-list">{query.data.items.map((item) => <li key={item.id} className={item.read_at ? "" : "is-unread"}><div><strong>{item.title}</strong><p>{item.body}</p><small>{new Date(item.created_at).toLocaleString()}</small>{!item.read_at ? <button type="button" className="app-button" onClick={() => mutation.mutate({ id: item.id })} disabled={mutation.isPending}>{mutation.isPending ? "Updating…" : "Mark read"}</button> : null}</div></li>)}</ul></>;
 }
