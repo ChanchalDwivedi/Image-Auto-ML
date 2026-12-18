@@ -359,3 +359,19 @@ Implemented a Next.js web manifest, service worker with a versioned offline shel
 | Read-only security review of service worker and notification paths | Found broad earlier service-worker caching could retain authenticated dashboard HTML, plus notification endpoint mismatches. Fixed by public-route allowlist, cache-version bump and purge, and matching API methods/paths. Reviewer confirmed the cache, summary, and mark-read findings resolved. Database-level cross-user RLS tests remain outstanding. |
 
 PWA installability remains incomplete because the manifest has no icons and there is no install prompt/manual install UI. Owner must provide approved 192px, 512px, maskable 512px, and Apple 180px icons and real-device install/push tests. Automatic notification event creation is false in the API capabilities response. Web Push and email remain unavailable pending subscription tables, VAPID configuration, worker delivery, and owner-approved email configuration.
+
+### Prompt 17 administration and system monitoring
+
+Added a read-only admin overview at `/api/v1/admin/overview`. The endpoint uses verified Supabase identity, then calls a fixed SECURITY DEFINER aggregate that rechecks the transaction-local verified subject against `user_roles`. The database function has an empty search path, is not executable by PUBLIC/anon/authenticated, and is granted only to the bounded API read role. The frontend admin page has a server-side role gate plus this API authorization. It shows actual counts for profiles, non-tombstoned projects, all processing jobs, and notifications. Worker health is labeled `Not monitored` because there is no heartbeat monitor. User suspension, job controls, CPU/memory/queue telemetry, provider usage, model analytics, audit logs, and settings are unavailable and shown as such.
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Read Prompt 17, AGENTS.md, profile/auth/database patterns and existing admin page | Existing admin page was a placeholder gated by own profile role; no admin overview API existed. |
+| Backend `pytest -q tests/test_admin.py` from `apps/api` | Exit 0: 2 passed, 1 existing Starlette/httpx TestClient deprecation warning. Tests mock the aggregate DB connection and cover missing auth, normal-user rejection, counts, and private no-store response. |
+| Backend `py_compile` of admin core/router/schema/main/migration | Exit 0. |
+| Migration `20261218_0011` on disposable Postgres | Backend agent reported migration applied. Function execute grant was present for `image_automl_api` and absent for `authenticated`; a rolled-back query returned no row for a normal user and counts after test-only admin role provisioning. No hosted database was touched. This was a manual disposable check, not a committed automated integration test. |
+| Frontend `tsc --noEmit --pretty false` and ESLint on admin page/component/proxy | Exit 0. |
+| Frontend `next build` from `apps/web` | Exit 0, including `/dashboard/admin`. |
+| Independent read-only security review | Initial review found a missing proxy allowlist and an incorrect frontend response shape. Both were fixed. Reviewer confirmed proxy, response fields, role checks, and `Not monitored` worker status align. Direct PostgreSQL regression tests for SECURITY DEFINER behavior under admin, normal, and anon roles remain outstanding. |
+
+The admin function statement timeout is 2 seconds and API database errors return safe service errors. Counts are not time-filtered. There is no documented definition for active-user counts, quotas, host telemetry, provider accounting, or workload analytics because those data are not currently collected. Owner must provision the initial admin role through the approved trusted database process before the page is usable.

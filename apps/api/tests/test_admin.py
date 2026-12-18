@@ -59,7 +59,7 @@ def test_normal_user_rejected_and_admin_counts(monkeypatch):
         connection.row = {"user_count": 2, "project_count": 1, "job_count": 0, "notification_count": 3}
         response = client.get("/api/v1/admin/overview")
         assert response.status_code == 200
-        assert response.json() == {**connection.row, "worker_available": False}
+        assert response.json() == {**connection.row, "worker_available": None}
         assert response.headers["cache-control"] == "private, no-store"
     finally:
         app.dependency_overrides.clear()
