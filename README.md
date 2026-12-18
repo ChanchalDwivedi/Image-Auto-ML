@@ -90,7 +90,7 @@ The disposable local database checks use `apps/api/tests/postgres_bootstrap.sql`
 
 ## Project skills
 
-Codex's project discovery path is `.agents/skills/`. The two new skills there are `automated-ml-pipeline` for the description-to-classifier workflow and `feature-completion-check` for connected feature acceptance. Read [docs/skill_registry.md](docs/skill_registry.md) for the external skill audit, installed versions, licensing limits, script dependencies, and use decisions. Existing user-level skills remain available; no external skill was installed in this project. If the new skills do not appear, restart Codex.
+Codex's project discovery path is `.agents/skills/`. The two project-local skills are `automated-ml-pipeline` for the description-to-classifier workflow and `feature-completion-check` for connected feature acceptance. Read [docs/skill_registry.md](docs/skill_registry.md) for the external skill audit, installed versions, licensing limits, script dependencies, agent mapping, and runtime verification. Existing user-level skills remain available; no external skill was installed or updated in this project. If the project-local skills do not appear, restart Codex.
 
 The eight project agents consolidate the existing project configuration; no extra user-level project agents were found during the setup check. No cloud services, API keys, spending, or deployment were used for the public-site or auth code work. Owner approval is required before future installs, spending, destructive actions, commits, pushes, or deployment.
 

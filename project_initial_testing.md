@@ -746,3 +746,30 @@ Scope: approved Prompt 01 only. No application functionality, Supabase credentia
 Runtime limitation: the delegated review proved coordination and one read-only delegation under a read-only parent, but it did not attempt a write. A role TOML cannot enforce permissions; hard read-only behavior is controlled by the parent session sandbox. Three-agent saturation was not attempted; the configured cap of two is statically validated and documented.
 
 Module 01 changed files: `.codex/config.toml`, `AGENTS.md`, `README.md`, and this record.
+
+## 19 December 2026: Module 02 essential skills configuration audit
+
+Scope: approved Prompt 02 only. No project blueprint, application code, database, migrations, credentials, packages, external skill files, commits, pushes, or deployment were changed.
+
+| Check/command | Observed result |
+| --- | --- |
+| Local runner probe: `Get-Location; Write-Output 'RUNNER_OK'; Get-Date -Format o` | Exit 0; runner available in `D:\Hackathon\Image Auto ML`. |
+| `codex --version`; `codex exec --help` | Codex `0.179.0-alpha.5.1`; strict-config, read-only sandbox, ephemeral sessions, and sub-agent toggles are available. |
+| Project skill inventory and frontmatter inspection | Exactly two project-local skills exist: `automated-ml-pipeline` and `feature-completion-check`. Both have valid frontmatter, version `1.0.0`, and reference `AGENTS.md`, the frozen blueprint, and `project_initial_testing.md`. |
+| External skill inventory and hashes | Six approved user-level skills are available: Vercel React, Vercel web design, Supabase Postgres, OpenAI security, OpenAI threat model, and OpenAI Playwright. Existing registry hashes, file counts, license notes, and script notes were checked. |
+| `git ls-remote` for official repositories | Current `main` commits match the registry: Vercel `18e8440f8e9eebe072fe1617bf19af957e942a97`, Supabase `c9be0e931b7930f7d02126d04774d904c381e7d7`, OpenAI `49f948faa9258a0c61caceaf225e179651397431`. |
+| External reference-path inspection | Installed reference directories and files exist for the audited Vercel, Supabase, and OpenAI skills. The initial broad Markdown-link scan produced parser false positives; direct directory inventory confirmed the referenced local files are present. |
+| Playwright script inspection | `playwright_cli.sh` is Bash-oriented and invokes unpinned `npx --yes --package @playwright/cli playwright-cli`; it was not executed. Runtime use remains deferred pending a pinned Windows-compatible wrapper and owner approval for any install. |
+| Fresh `codex exec --strict-config --ephemeral --no-subagents --sandbox read-only ...` activation test | `feature-completion-check` was discovered and selected alone. The fresh session reported name/version, required references, verification/reporting steps, and both project-local skill directories. No application code was inspected and no files changed. |
+| Agent-to-skill mapping audit | All eight Module 01 agents are covered by the explicit mapping in `docs/skill_registry.md`; mappings are task-triggered and avoid default overlapping activation. Module 01's two-agent cap and parent-sandbox restrictions remain unchanged. |
+
+Findings and decisions:
+
+- No project-local skill needed recreation or functional changes.
+- No external skill was installed or updated; existing approved user-level snapshots remain the least-risk option.
+- The general Supabase skill remains intentionally deferred because the Postgres skill covers current schema/RLS work and broad guidance would add context without value at this stage.
+- Vercel web-design redistribution licensing remains unclear, so it remains user-level only.
+- Playwright remains deferred because its wrapper is unpinned and not Windows-native; no untrusted install was executed.
+- Skill instructions do not override `AGENTS.md`, owner approvals, or the parent sandbox.
+
+Module 02 changed files: `docs/skill_registry.md`, `README.md`, and this record. No agents, application files, credentials, migrations, or dependencies were changed.

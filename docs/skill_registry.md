@@ -2,6 +2,8 @@
 
 Audit date: 13 December 2026, with upstream commit verification recorded on 18 December 2026. Codex discovers repository skills under `.agents/skills`. External skills remain in the user's installation; none was copied, updated, or installed for this project. Local versions and SHA-256 values refer to the installed `SKILL.md`; upstream `main` commits are recorded where checked. Loading a skill grants no new permission; any command or service action still follows `AGENTS.md` and the active sandbox.
 
+Module 02 follow-up audit: 19 December 2026. The local runner and Codex `0.179.0-alpha.5.1` were available. No skill installation, update, package installation, network-backed skill execution, application change, credential change, migration, commit, push, or deployment was performed.
+
 | Candidate and exact publisher path | Installed snapshot, license | Scripts, dependencies, permissions | Purpose and status |
 | --- | --- | --- | --- |
 | [Vercel React best practices](https://github.com/vercel-labs/agent-skills/tree/main/skills/react-best-practices) (`vercel-labs`) | User-level `vercel-react-best-practices` 1.0.0; MIT declared in frontmatter; SHA-256 `71ed7794962fa6e803ee83030517b5b93a9f70fbfeb431ec4535c5480a8d8355`. Upstream `main` commit verified as `18e8440f8e9eebe072fe1617bf19af957e942a97`. | 76 files, no runtime scripts in installed folder; reference rules only. No requested service permission or package dependency for reading. | Reuse when React/Next.js implementation or performance review begins. No project copy. |
@@ -15,5 +17,23 @@ Audit date: 13 December 2026, with upstream commit verification recorded on 18 D
 | `feature-completion-check` | Project-local original skill, version 1.0.0 in frontmatter; authored from the frozen blueprint and `AGENTS.md`. It is project content and is not an external redistribution. | One `SKILL.md`; no scripts, package dependencies, credentials, or special permissions. | Created at `.agents/skills/feature-completion-check/` for feature acceptance checks. Project license selection is deferred until source distribution is planned. |
 
 External-skill decision: external skills remain user-level dependencies. Their official sources, upstream commits, and available license evidence are recorded above. No third-party skill files are redistributed in this repository. Project-license selection is deferred until source distribution is planned.
+
+## Agent-to-skill mapping and activation policy
+
+Load only the smallest relevant set for the task. Project-local skills are authoritative for this repository's pipeline and completion evidence; external skills provide focused technology guidance. Skill instructions never override `AGENTS.md`, Prompt 01 delegation limits, owner approvals, or the parent session sandbox.
+
+| Agent | Project-local skills | External skills | Activation boundary |
+| --- | --- | --- | --- |
+| Main thread | `feature-completion-check` | None by default | Use for acceptance/evidence audits; keep straightforward work in the main thread. |
+| `frontend_uiux` | `feature-completion-check` when verifying a connected feature | `vercel-react-best-practices`, `web-design-guidelines`; `playwright` only for approved browser testing | React/Next performance, UI/accessibility review, or browser-flow testing only. |
+| `backend` | `automated-ml-pipeline` for pipeline jobs; `feature-completion-check` for connected contracts | `security-best-practices` only for an explicit security task | FastAPI/API/job work; no database ownership or deployment changes. |
+| `database_auth` | `feature-completion-check` | `supabase-postgres-best-practices`; `security-best-practices` for explicit security review | Schema, RLS, auth, and authorization only; migrations remain approval-gated. |
+| `ai_integration` | `automated-ml-pipeline`, `feature-completion-check` | `security-best-practices` for explicit provider/security review | Gemini schemas, quotas, grounded assistant, and failure behavior only. |
+| `data_engineering` | `automated-ml-pipeline`, `feature-completion-check` | `security-best-practices` for explicit download/SSRF review | Licensed acquisition, validation, ETL/EDA, deduplication, and splits only. |
+| `machine_learning` | `automated-ml-pipeline`, `feature-completion-check` | `security-best-practices` for explicit model/artifact security review | Training, evaluation, inference, exports, and reports only. |
+| `security_qa` | `feature-completion-check` | `security-best-practices`, `security-threat-model`; `playwright` only for approved browser QA | Read-only review by default; use a read-only parent session for hard enforcement. |
+| `devops_performance` | `feature-completion-check` | `security-best-practices`; `playwright` only for approved release browser checks | Infrastructure, CI, resource, and performance work only; no deployment without approval. |
+
+Runtime verification distinguishes discovery from activation. A fresh read-only Codex session discovered both project-local skills. A representative activation review selected `feature-completion-check` only and returned its required evidence/reporting workflow without changing files. External Playwright execution remains deferred because its installed wrapper is unpinned, invokes `npx --yes`, and is Bash-oriented on this Windows project.
 
 The [OpenAI skills repository](https://github.com/openai/skills) is marked deprecated, although these three installed skill paths remain present there. No new copy was made. Current [Codex local skill discovery guidance](https://learn.chatgpt.com/docs/build-skills) specifies `.agents/skills` for project skills. The new skills link directly to official FastAPI, Gemini, PyTorch, and Docker documentation; implementation must check those sources again when versions and service terms matter.
