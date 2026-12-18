@@ -25,11 +25,13 @@ npm run start --workspace apps/web --script-shell=powershell
 npm run test:e2e --script-shell=powershell
 ```
 
-The browser test uses installed Chrome and saves ignored screenshots under `apps/web/test-results/`. The guest demo is browser-only and does not train or save a model. Account code is present but requires owner Supabase configuration and live-flow verification. Contact delivery, video, robot, chatbot, PWA, and the ML backend remain future work. Legal pages are drafts for owner review.
+The browser test uses installed Chrome and saves ignored screenshots under `apps/web/test-results/`. The guest demo is browser-only and does not train or save a model. Account code is present but requires owner Supabase configuration and live-flow verification. The PWA currently provides a public-route offline shell and an authenticated in-app notifications inbox. Push/email delivery and automatic event generation remain unavailable. Contact delivery, video, chatbot, and the ML backend remain future work. The VIORA companion is integrated as a local UI feature, with advanced roaming and tips pending. Legal pages are drafts for owner review.
 
 ## Authentication setup and limits
 
 See [docs/auth_contract.md](docs/auth_contract.md) for the trust boundaries. Copy `apps/web/.env.example` to ignored `apps/web/.env.local`, then supply a real Supabase project URL, publishable key, canonical site origin, a random server-only recovery signing secret of at least 32 characters, and the server-only FastAPI URL. Blank values keep auth disabled. Restart or rebuild Next.js after changing `NEXT_PUBLIC_*` values. Never put a service role key in the browser or commit secrets.
+
+The public site includes the owner-supplied VIORA 3D robot companion. It loads `apps/web/public/robot/viora.glb`, uses local-only visibility and reduced-motion preferences, and reacts to page navigation and recorded processing status events. Its current dock is intentionally fixed to avoid controls and chatbot overlap. Advanced roaming, tips, and account-synced preferences remain pending.
 
 In the Supabase project, enable email confirmation and asymmetric JWT signing keys. Set the Auth Site URL to the canonical site origin and allow the exact `/auth/callback` return path (including its intended query parameters). Configure the Confirm signup and Reset password email templates for SSR token-hash links, respectively:
 

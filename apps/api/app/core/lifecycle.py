@@ -1,0 +1,115 @@
+"""Owner-scoped project lifecycle operations with truthful unavailable states."""
+
+from datetime import datetime, timedelta, timezone
+from uuid import UUID
+
+from fastapi import HTTPException
+from sqlalchemy import text
+
+from app.core.config import Settings
+from app.core.database import user_connection
+
+
+def rename_project(settings: Settings, user_id: UUID, project_id: UUID, *,
+                   name: str, expected_revision: int) -> dict[str, object]:
+    clean = " ".join(name.split())
+    if not 1 <= len(clean) <= 200:
+        raise HTTPException(status_code=422, detail="Project name must be 1 to 200 characters")
+    with user_connection(settings, user_id, write=True) as connection:
+        row = connection.execute(text("""
+            SELECT id, name, status, revision FROM public.projects
+            WHERE id = :id AND owner_id = :user_id FOR UPDATE
+        """), {"id": project_id, "user_id": user_id}).mappings().one_or_none()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        if row["revision"] != expected_revision:
+            raise HTTPException(status_code=409, detail="Project changed elsewhere. Reload before saving")
+        if row["status"] in {"queued", "processing"}:
+            raise HTTPException(status_code=409, detail="Wait for processing to finish before renaming")
+        if row["name"] != clean:
+            connection.execute(text("""
+                UPDATE public.projects SET name = :name, revision = revision + 1, updated_at = now()
+                WHERE id = :id AND owner_id = :user_id
+            """), {"name": clean, "id": project_id, "user_id": user_id})
+        return {"id": project_id, "name": clean,
+                "revision": expected_revision + int(row["name"] != clean)}
+
+
+def run_history(settings: Settings, user_id: UUID, project_id: UUID) -> list[dict[str, object]]:
+    with user_connection(settings, user_id) as connection:
+        exists = connection.execute(text("SELECT 1 FROM public.projects WHERE id = :id AND owner_id = :user_id"),
+                                    {"id": project_id, "user_id": user_id}).scalar_one_or_none()
+        if not exists:
+            raise HTTPException(status_code=404, detail="Project not found")
+        rows = connection.execute(text("""
+            SELECT j.id, j.status, j.stage, j.attempt, j.created_at, j.finished_at,
+                   j.input_snapshot, e.id AS evaluation_id, e.dataset_id,
+                   e.retention_expires_at
+            FROM public.processing_jobs j
+            LEFT JOIN LATERAL (
+                SELECT id, dataset_id, retention_expires_at FROM public.evaluation_runs
+                WHERE job_id = j.id ORDER BY created_at DESC LIMIT 1
+            ) e ON true
+            WHERE j.project_id = :project_id ORDER BY j.created_at DESC, j.id DESC LIMIT 100
+        """), {"project_id": project_id}).mappings().all()
+    return [dict(row) for row in rows]
+
+
+def expiry_status(settings: Settings, user_id: UUID, project_id: UUID) -> dict[str, object]:
+    with user_connection(settings, user_id) as connection:
+        row = connection.execute(text("""
+            SELECT id, retention_expires_at FROM public.projects
+            WHERE id = :id AND owner_id = :user_id
+        """), {"id": project_id, "user_id": user_id}).mappings().one_or_none()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        artifact_expiry = connection.execute(text("""
+            SELECT min(expires_at) FROM public.model_artifacts
+            WHERE project_id = :id AND status = 'ready' AND expires_at IS NOT NULL
+        """), {"id": project_id}).scalar_one_or_none()
+    return {"project_id": project_id, "project_retention_expires_at": row["retention_expires_at"],
+            "next_artifact_expiry_at": artifact_expiry}
+
+
+def request_deletion(settings: Settings, user_id: UUID, project_id: UUID,
+                     expected_revision: int) -> dict[str, object]:
+    with user_connection(settings, user_id, write=True) as connection:
+        row = connection.execute(text("""
+            SELECT name, status, revision FROM public.projects
+            WHERE id = :id AND owner_id = :user_id FOR UPDATE
+        """), {"id": project_id, "user_id": user_id}).mappings().one_or_none()
+        if row is None:
+            raise HTTPException(status_code=404, detail="Project not found")
+        if row["revision"] != expected_revision:
+            raise HTTPException(status_code=409, detail="Project changed elsewhere. Reload before deleting")
+        if row["status"] in {"queued", "processing"}:
+            raise HTTPException(status_code=409, detail="Cancel processing before deleting the project")
+        connection.execute(text("""
+            UPDATE public.projects SET deleted_at = now(), revision = revision + 1,
+                updated_at = now() WHERE id = :id AND owner_id = :user_id
+        """), {"id": project_id, "user_id": user_id})
+    # The tombstone blocks reads immediately; private file cleanup is a worker task.
+    return {"project_id": project_id, "state": "cleanup_pending"}
+
+
+def reconcile_stale_job(settings: Settings, user_id: UUID, project_id: UUID) -> dict[str, object]:
+    cutoff = datetime.now(timezone.utc) - timedelta(minutes=10)
+    with user_connection(settings, user_id, write=True) as connection:
+        job = connection.execute(text("""
+            SELECT j.id, j.status, j.heartbeat_at, j.updated_at
+            FROM public.processing_jobs j JOIN public.projects p ON p.id = j.project_id
+            WHERE j.project_id = :id AND p.owner_id = :user_id
+            ORDER BY j.created_at DESC LIMIT 1 FOR UPDATE OF j
+        """), {"id": project_id, "user_id": user_id}).mappings().one_or_none()
+        if job is None:
+            raise HTTPException(status_code=404, detail="Processing job not found")
+        if job["status"] != "processing" or not job["heartbeat_at"] or job["heartbeat_at"] > cutoff:
+            return {"project_id": project_id, "reconciled": False, "status": job["status"]}
+        connection.execute(text("""
+            UPDATE public.processing_jobs SET status = 'failed', stage = 'reconciliation',
+                error_code = 'stale_worker', error_message = 'Worker heartbeat stopped; retry when available',
+                finished_at = now(), updated_at = now() WHERE id = :job_id
+        """), {"job_id": job["id"]})
+        connection.execute(text("UPDATE public.projects SET status = 'failed', updated_at = now() WHERE id = :id"),
+                           {"id": project_id})
+    return {"project_id": project_id, "reconciled": True, "status": "failed"}

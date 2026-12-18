@@ -66,6 +66,21 @@ def create_or_get_job(settings: Settings, user_id: UUID, project_id: UUID, idemp
                       started_at, finished_at,
                       heartbeat_at, attempt, error_code, error_message, created_at, updated_at
         """), {"project_id": project_id, "idempotency_key": idempotency_key}).mappings().one()
+        snapshot = connection.execute(text("""
+            SELECT jsonb_build_object(
+              'project_name', p.name, 'revision', p.revision,
+              'input_version', p.input_version,
+              'architectures', p.selected_architectures,
+              'classes', COALESCE((SELECT jsonb_agg(jsonb_build_object(
+                  'name', c.name, 'description', c.description) ORDER BY c.position)
+                  FROM public.project_classes c WHERE c.project_id = p.id), '[]'::jsonb),
+              'analysis_id', (SELECT a.id FROM public.project_analyses a
+                  WHERE a.project_id = p.id AND a.input_version = p.input_version
+                  AND a.confirmed_at IS NOT NULL LIMIT 1)
+            ) FROM public.projects p WHERE p.id = :project_id AND p.owner_id = :user_id
+        """), {"project_id": project_id, "user_id": user_id}).scalar_one()
+        connection.execute(text("UPDATE public.processing_jobs SET input_snapshot = CAST(:snapshot AS jsonb) WHERE id = :id"),
+                           {"snapshot": json.dumps(snapshot, default=str), "id": row["id"]})
         connection.execute(text("""
             UPDATE public.projects SET status = 'queued', updated_at = now()
             WHERE id = :project_id AND owner_id = :user_id
@@ -93,36 +108,29 @@ def read_events(settings: Settings, user_id: UUID, project_id: UUID, after: int 
 
 
 def request_transition(settings: Settings, user_id: UUID, project_id: UUID, action: str) -> dict[str, Any]:
-    if action not in {"cancel", "retry"}:
+    if action != "cancel":
         raise ValueError("Unsupported processing action")
     with user_connection(settings, user_id, write=True) as connection:
         job = connection.execute(text("""
-            SELECT j.id, j.status FROM public.processing_jobs j
+            SELECT j.id, j.status, j.stage FROM public.processing_jobs j
             JOIN public.projects p ON p.id = j.project_id
             WHERE j.project_id = :project_id AND p.owner_id = :user_id
             ORDER BY j.created_at DESC LIMIT 1 FOR UPDATE
         """), {"project_id": project_id, "user_id": user_id}).mappings().one_or_none()
         if job is None:
             raise HTTPException(status_code=404, detail="Processing job not found")
-        if action == "cancel" and job["status"] not in {"queued", "processing"}:
+        if job["status"] not in {"queued", "processing"}:
             raise HTTPException(status_code=409, detail="Job cannot be cancelled in its current state")
-        if action == "retry" and job["status"] not in {"failed", "cancelled"}:
-            raise HTTPException(status_code=409, detail="Only failed or cancelled jobs can be retried")
-        next_status = "cancelled" if action == "cancel" else "queued"
-        next_stage = "cancel_requested" if action == "cancel" else "queued"
+        if job["stage"] == "cancel_requested":
+            return _job(connection, user_id, project_id)
         row = connection.execute(text("""
             UPDATE public.processing_jobs
-            SET status = :status, stage = :stage, updated_at = now(),
-                attempt = attempt + CASE WHEN :status = 'queued' THEN 1 ELSE 0 END,
-                finished_at = CASE WHEN :status = 'cancelled' THEN now() ELSE NULL END
+            SET stage = 'cancel_requested', activity = 'Cancellation requested', updated_at = now()
             WHERE id = :id
             RETURNING id, project_id, status, stage, completed_count, total_count, activity,
                       CASE WHEN started_at IS NULL THEN NULL ELSE EXTRACT(EPOCH FROM (COALESCE(finished_at, now()) - started_at))::int END AS elapsed_seconds,
                       started_at, finished_at,
                       heartbeat_at, attempt, error_code, error_message, created_at, updated_at
-        """), {"status": next_status, "stage": next_stage, "id": job["id"]}).mappings().one()
-        connection.execute(text("""
-            UPDATE public.projects SET status = :status, updated_at = now()
-            WHERE id = :project_id AND owner_id = :user_id
-        """), {"status": next_status, "project_id": project_id, "user_id": user_id})
+        """), {"id": job["id"]}).mappings().one()
+        # Only a worker acknowledgment may move the job to terminal cancelled.
         return dict(row)

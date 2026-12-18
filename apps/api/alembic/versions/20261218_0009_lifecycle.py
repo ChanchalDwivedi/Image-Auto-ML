@@ -25,7 +25,11 @@ def upgrade() -> None:
         ("projects_api_write_read", "image_automl_api_write", "NULLIF(current_setting('app.verified_user_id', true), '')::uuid"),
     ):
         op.execute(f"DROP POLICY {policy} ON public.projects")
-        op.execute(f"CREATE POLICY {policy} ON public.projects FOR SELECT TO {role} USING (owner_id = {owner} AND deleted_at IS NULL)")
+        # PostgreSQL applies SELECT visibility to UPDATE's new row. The constrained
+        # writer role must see its own tombstone to create it; UPDATE USING still
+        # prevents any later mutation, and the normal read roles hide it.
+        tombstone_filter = "" if role == "image_automl_api_write" else " AND deleted_at IS NULL"
+        op.execute(f"CREATE POLICY {policy} ON public.projects FOR SELECT TO {role} USING (owner_id = {owner}{tombstone_filter})")
     op.execute("GRANT UPDATE (input_snapshot) ON public.processing_jobs TO image_automl_api_write")
 
 

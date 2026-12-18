@@ -327,3 +327,35 @@ The existing backend specialist owned `apps/api/app/playground.py`, `apps/api/ap
 | `git diff --check --` on the playground source, test, migration and main entrypoint | No whitespace errors; Git emitted an LF/CRLF warning for `main.py`. |
 
 The API validates a single image in memory, resolves only a recorded owned artifact beneath a configured private storage root, verifies its size/checksum, and uses CPU ONNX Runtime. The new tables record prediction scores and feedback, with no image bytes. The 0.70 warning threshold is a heuristic and does not establish calibration or out-of-distribution detection. A trained ready artifact, storage root, worker integration, hosted Supabase session, and connected inference/feedback test against a real model are still missing; the local route tests and disposable migration do not establish live user inference.
+
+### VIORA robot companion integration
+
+Prompt 15 was adapted to use the owner-supplied VIORA character. The web app now uses the GLB model at `apps/web/public/robot/viora.glb`, the copied animation catalog, and exact dependency versions already locked by the VIORA project. `VioraCompanion` is mounted through shared `SiteChrome` for public and authenticated layouts. It provides a fixed accessible dock, page welcome reaction, manual wave/dance/nap reactions, reduced-motion and hide controls stored in browser local storage, and consumes the existing `viora:event` signal. Processing status changes emit events. It does not poll services, play audio, track users, or claim training status beyond actual processing responses. Roaming, tips, account-synced preferences, and full event coverage remain pending.
+
+| Actual command or check | Observed result |
+| --- | --- |
+| Read `VIORA/PROGRESS.md`, `VIORA/catalog.json`, `VIORA/app/controller.ts`, `VIORA/app/reactions.ts`, `VIORA/validation.txt`, and Prompt 15 | Confirmed the owner-supplied design, GLB, animation clips/events, standalone prototype, and documented limitations. |
+| Inspect web package and VIORA lockfile | Web lacked Three.js/React Three Fiber. Owner approved exact versions `@react-three/fiber@9.8.2`, `three@0.187.0`, `@types/three@0.187.0`. |
+| Install dependencies and copy model/catalog | Exact versions added to the web package. GLB copied to `apps/web/public/robot/viora.glb`. |
+| `..\..\node_modules\.bin\tsc.cmd --noEmit --pretty false` from `apps/web` | Exit 0 after fixing two TypeScript catalog inference issues. |
+| `node --experimental-strip-types --test tests/validation.test.mjs tests/auth.validation.test.mjs tests/recovery-cookie.test.mjs tests/dashboard.client.test.mjs` from `apps/web` | Exit 0, 13 tests passed. The first npm wrapper invocation exited 1 without diagnostics; direct Node test command passed. |
+| `..\..\node_modules\.bin\next.cmd build` from `apps/web` | Initial run compiled but failed type checking on catalog inference. After the fix, rerun exited 0. All listed routes generated or compiled successfully. |
+| Local `Invoke-WebRequest` GET `/` and HEAD `/robot/viora.glb` against `http://127.0.0.1:3000` | Exit 0, homepage HTTP 200 and model asset HTTP 200 with `model/gltf-binary` content type. |
+
+Browser visual/mobile QA, live WebGL animation playback, reduced-motion behavior, performance under mobile constraints, and processing event interaction remain unverified. The VIORA progress notes disclose unfinished model detail and possible motion clipping/foot sliding.
+
+### Prompt 16 PWA and in-app notifications
+
+Implemented a Next.js web manifest, service worker with a versioned offline shell, an offline page, and public-only caching. The service worker does not intercept authenticated dashboard pages, auth routes, or the same-origin dashboard API. Activation removes previous `image-automl-shell-*` caches. The authenticated notification inbox provides paginated listing, unread count, individual mark-read, mark-all-read, and explicit capabilities. RLS is owner-scoped. No notification producer, push subscription, VAPID keys, email delivery, or worker delivery is connected. No private summaries/drafts/preferences are cached in IndexedDB, and account-switch offline behavior beyond public-only cache is not implemented.
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Read Prompt 16, AGENTS.md, current frontend notification/PWA code | Confirmed no pre-existing manifest or service worker; notification page was a pending placeholder. `pdftotext` is unavailable, so the frozen PDF was not extracted during this task. |
+| Backend `pytest -q tests/test_notifications.py` from `apps/api` | Exit 0: 2 passed, 1 existing Starlette/httpx deprecation warning. Tests cover authenticated subject forwarding, not database RLS integration. |
+| Backend `py_compile` of notification API/migration | Agent reported exit 0. |
+| Migration `20261218_0010` on disposable Postgres | Agent reported migration applied with 3 RLS policies. A rolled-back subject test observed owner count 1, other-user count 0, and owner mark-read update 1. No hosted database was touched. |
+| Frontend `tsc --noEmit --pretty false` and focused ESLint for manifest, bell, list, SiteChrome | Exit 0 after notification endpoints were aligned and UI mutation errors were made visible. |
+| Frontend `next build` from `apps/web` | Exit 0. `/manifest.webmanifest`, `/offline`, notification/dashboard routes compiled. |
+| Read-only security review of service worker and notification paths | Found broad earlier service-worker caching could retain authenticated dashboard HTML, plus notification endpoint mismatches. Fixed by public-route allowlist, cache-version bump and purge, and matching API methods/paths. Reviewer confirmed the cache, summary, and mark-read findings resolved. Database-level cross-user RLS tests remain outstanding. |
+
+PWA installability remains incomplete because the manifest has no icons and there is no install prompt/manual install UI. Owner must provide approved 192px, 512px, maskable 512px, and Apple 180px icons and real-device install/push tests. Automatic notification event creation is false in the API capabilities response. Web Push and email remain unavailable pending subscription tables, VAPID configuration, worker delivery, and owner-approved email configuration.
