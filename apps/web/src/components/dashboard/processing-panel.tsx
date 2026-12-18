@@ -19,7 +19,13 @@ export default function ProcessingPanel({ id, projectStatus }: { id: string; pro
   const [pending, setPending] = useState(false);
   const query = useQuery({ queryKey: ["processing", id], queryFn: ({ signal }) => dashboardRequest<ProcessingStatus>(`projects/${encodeURIComponent(id)}/processing`, { signal }), refetchInterval: (q) => q.state.data && TERMINAL.has(q.state.data.status) ? false : 5000, retry: 1 });
   const status = live ?? query.data;
+  const currentStatus = status?.status;
   const active = Boolean(status && !TERMINAL.has(status.status));
+  useEffect(() => {
+    if (!currentStatus) return;
+    const eventName = currentStatus === "completed" ? "Results ready" : currentStatus === "failed" ? "Error" : currentStatus === "cancelled" ? "Inactive" : active ? "Processing" : null;
+    if (eventName) window.dispatchEvent(new CustomEvent("viora:event", { detail: eventName }));
+  }, [active, currentStatus]);
   useEffect(() => { if (!status?.id || !active) return; const source = new EventSource(`/dashboard/api/v1/projects/${encodeURIComponent(id)}/processing/stream`); const handler = (event: MessageEvent<string>) => { try { setLive(JSON.parse(event.data) as ProcessingStatus); } catch { /* ignore malformed event */ } }; source.addEventListener("processing", handler); source.onerror = () => source.close(); return () => source.close(); }, [active, id, status?.id]);
   const run = async (operation: "processing" | "cancel" | "retry") => { setError(null); setPending(true); try { setLive(await action(id, operation)); await query.refetch(); } catch (value) { setError(value instanceof Error ? value.message : "The request failed. Try again."); } finally { setPending(false); } };
   const counts = status?.completed_count !== null && status?.total_count !== null && status ? `${status.completed_count} of ${status.total_count} completed` : "Counts will appear as work is recorded.";
