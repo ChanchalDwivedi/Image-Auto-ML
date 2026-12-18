@@ -53,6 +53,7 @@ function allowedPath(parts: string[], method: string): string | null {
   if (method === "PATCH" && path === "v1/profile") return `/api/${path}`;
   if (method === "PATCH" && path === "v1/preferences") return `/api/${path}`;
   if (method === "PUT" && path === "v1/preferences") return `/api/${path}`;
+  if (method === "DELETE" && parts.length === 3 && parts[0] === "v1" && parts[1] === "projects" && /^[0-9a-fA-F-]{36}$/.test(parts[2])) return `/api/${path}`;
   return null;
 }
 
@@ -102,3 +103,4 @@ export const GET = forward;
 export const POST = forward;
 export const PATCH = forward;
 export const PUT = forward;
+export const DELETE = forward;

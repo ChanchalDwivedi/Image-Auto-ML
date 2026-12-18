@@ -8,6 +8,7 @@ import type { ProjectDetail } from "@/lib/dashboard/types";
 import ProcessingPanel from "@/components/dashboard/processing-panel";
 import ComparisonPanel from "@/components/dashboard/comparison/comparison-panel";
 import type { ComparisonContext, ComparisonMetric } from "@/components/dashboard/comparison/types";
+import LifecycleActions from "@/components/dashboard/lifecycle-actions";
 
 type EvaluationApi = { id: string; dataset_id: string; test_size: number; hardware: Record<string, unknown>; models: Array<{ architecture: string; accuracy: number | null; macro_precision: number | null; macro_recall: number | null; macro_f1: number | null; latency_ms_median: number | null; end_to_end_latency_ms: number | null; duration_seconds: number | null; artifact_size_bytes: number | null; score: number | null; benchmark_context: Record<string, unknown> }> };
 
@@ -21,6 +22,7 @@ export default function ProjectDetailPage({ params }: { params: Promise<{ id: st
     {project.isPending ? <div className="app-state" role="status">Loading project…</div> : project.isError ?
       <div className="app-state" role="alert">Project unavailable or could not be loaded. <button type="button" onClick={() => project.refetch()}>Retry</button></div> :
       <><div className="app-page-head"><div><span className="eyebrow">Project</span><h1>{project.data.name}</h1><p>Status: {displayStatus(project.data.status)}</p></div></div>
+        <LifecycleActions id={id} name={project.data.name} status={project.data.status} />
         <ProcessingPanel id={id} projectStatus={project.data.status} />
         <ComparisonPanel context={comparisonContext} metrics={comparisonMetrics} isLoading={evaluation.isPending} error={evaluation.isError ? "Evaluation is not available yet." : null} onRetry={() => void evaluation.refetch()} />
         <section className="app-panel"><h2>Details</h2><dl><div><dt>Created</dt><dd>{displayDate(project.data.created_at)}</dd></div><div><dt>Updated</dt><dd>{displayDate(project.data.updated_at)}</dd></div><div><dt>Architectures</dt><dd>{project.data.architectures?.join(", ") || "Not selected yet"}</dd></div><div><dt>Completed models</dt><dd>{project.data.completed_models ?? "Not tracked yet"}</dd></div><div><dt>Progress</dt><dd>{project.data.progress_percent === null ? "No total recorded" : `${project.data.progress_percent}%`}</dd></div></dl></section>
