@@ -14,6 +14,14 @@ function allowedPath(parts: string[], method: string): string | null {
   if (method === "GET" && evaluationPath) return `/api/${path}`;
   const modelPath = parts.length === 6 && parts[0] === "v1" && parts[1] === "projects" && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "models" && parts[4].length > 0 && /^[0-9a-fA-F-]{36}$/.test(parts[5]);
   if (method === "GET" && modelPath) return `/api/${path}`;
+  const playgroundPath = parts.length === 6
+    && parts[0] === "v1"
+    && parts[1] === "projects"
+    && /^[0-9a-fA-F-]{36}$/.test(parts[2])
+    && parts[3] === "models"
+    && /^[0-9a-fA-F-]{36}$/.test(parts[4])
+    && parts[5] === "playground";
+  if (["GET", "POST"].includes(method) && playgroundPath) return `/api/${path}`;
   // Export and report reads are intentionally explicit: downloads must never
   // turn this proxy into a general-purpose API forwarder.
   const modelExportPath = parts.length === 8
