@@ -43,9 +43,13 @@ function allowedPath(parts: string[], method: string): string | null {
     && ["status", "download"].includes(parts[5]);
   if (method === "GET" && reportPath) return `/api/${path}`;
   if (method === "GET" && ["v1/dashboard/summary", "v1/projects", "v1/profile", "v1/preferences"].includes(path)) return `/api/${path}`;
+  if (method === "GET" && path === "v1/admin/overview") return `/api/${path}`;
+  if (method === "GET" && ["v1/notifications", "v1/notifications/summary", "v1/notifications/capabilities"].includes(path)) return `/api/${path}`;
   if (method === "GET" && /^v1\/projects\/[0-9a-fA-F-]{36}$/.test(path)) return `/api/${path}`;
   if (method === "GET" && /^v1\/projects\/[0-9a-fA-F-]{36}\/draft$/.test(path)) return `/api/${path}`;
   if (method === "POST" && path === "v1/projects") return `/api/${path}`;
+  if (method === "POST" && path === "v1/notifications/read-all") return `/api/${path}`;
+  if (method === "PATCH" && parts.length === 4 && parts[0] === "v1" && parts[1] === "notifications" && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "read") return `/api/${path}`;
   const processingMutation = parts.length >= 4 && parts[0] === "v1" && parts[1] === "projects" && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "processing" && (parts.length === 4 || (parts.length === 5 && ["cancel", "retry"].includes(parts[4])));
   if (method === "POST" && processingMutation) return `/api/${path}`;
   if (method === "PATCH" && /^v1\/projects\/[0-9a-fA-F-]{36}$/.test(path)) return `/api/${path}`;

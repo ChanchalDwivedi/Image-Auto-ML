@@ -81,4 +81,6 @@ def cancel_processing(project_id: UUID, identity: VerifiedIdentity = Depends(req
 @router.post("/projects/{project_id}/processing/retry", response_model=ProcessingJobResponse)
 def retry_processing(project_id: UUID, identity: VerifiedIdentity = Depends(require_identity),
                      settings: Settings = Depends(get_settings)) -> ProcessingJobResponse:
-    return ProcessingJobResponse(**request_transition(settings, identity.user_id, project_id, "retry"))
+    read_job(settings, identity.user_id, project_id)
+    # The current worker task cannot resume work. Leave the failed job intact.
+    raise HTTPException(status_code=503, detail="Retry worker is not available yet")

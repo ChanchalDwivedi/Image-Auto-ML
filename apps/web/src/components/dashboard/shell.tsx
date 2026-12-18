@@ -10,6 +10,7 @@ import { ThemeSelect } from "@/components/theme-select";
 import { browserAuth, clearPrivateBrowserCaches } from "@/lib/auth/browser";
 import { dashboardRequest } from "@/lib/dashboard/client-api";
 import type { Preferences, Profile } from "@/lib/dashboard/types";
+import { NotificationBell } from "@/components/dashboard/notification-bell";
 
 type ShellProps = { userId: string; email: string; initialProfile: Profile | null; children: React.ReactNode };
 
@@ -174,7 +175,7 @@ function DashboardChrome({ userId, email, initialProfile, children }: ShellProps
     <div className="app-main-wrap" inert={drawer}>
       <header className="app-topbar"><button ref={menuRef} type="button" className="app-menu-button" onClick={() => setDrawer(true)} aria-label="Open navigation" aria-expanded={drawer}><Menu size={21} /></button>
         <nav aria-label="Breadcrumb" className="app-breadcrumb"><Link href="/dashboard">Dashboard</Link>{crumbs.map((crumb, index) => <span key={`${crumb}-${index}`}> / {decodeURIComponent(crumb).replaceAll("-", " ")}</span>)}</nav>
-        <div className="app-top-actions"><DashboardTheme /><Link href="/dashboard/notifications" aria-label="Notifications" className="app-icon-link"><Bell size={19} /></Link>
+        <div className="app-top-actions"><DashboardTheme /><NotificationBell />
           <details className="app-avatar-menu"><summary aria-label="Account menu" title={email}><span aria-hidden="true">{initials}</span></summary>
             <div><p>{name}<small>{email}</small></p><Link href="/dashboard/profile"><UserRound size={17} /> Profile</Link><Link href="/dashboard/settings"><Settings size={17} /> Settings</Link><DashboardLogout /></div>
           </details></div></header>
