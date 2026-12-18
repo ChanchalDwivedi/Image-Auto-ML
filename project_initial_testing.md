@@ -375,3 +375,22 @@ Added a read-only admin overview at `/api/v1/admin/overview`. The endpoint uses 
 | Independent read-only security review | Initial review found a missing proxy allowlist and an incorrect frontend response shape. Both were fixed. Reviewer confirmed proxy, response fields, role checks, and `Not monitored` worker status align. Direct PostgreSQL regression tests for SECURITY DEFINER behavior under admin, normal, and anon roles remain outstanding. |
 
 The admin function statement timeout is 2 seconds and API database errors return safe service errors. Counts are not time-filtered. There is no documented definition for active-user counts, quotas, host telemetry, provider accounting, or workload analytics because those data are not currently collected. Owner must provision the initial admin role through the approved trusted database process before the page is usable.
+
+### VIORA automatic companion controls (18 December 2026)
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Read `VIORA/PROGRESS.md`, Prompt 15, `apps/web/src/components/robot/viora-companion.tsx`, and `robot.css` | Existing integration exposed an expandable menu with manual animation, pause, roaming, playful, tips, and hide controls. |
+| Updated `apps/web/src/components/robot/viora-companion.tsx` and `apps/web/src/components/robot/robot.css` | Removed the user-facing control menu and restore button. Added one accessible dismiss cross positioned over the head. Dismissal is held in React state and returns after a page reload. Automatic page, event, inactivity, cursor, scroll, and roaming behavior remains active. |
+| `tsc.cmd --noEmit --pretty false` from `apps/web` | Exit 0. |
+| `node --experimental-strip-types --test tests/validation.test.mjs tests/browser.test.mjs` from `apps/web` | 5 of 6 tests passed. The existing storage-blocked theme test failed with `null !== 'dark'`, unrelated to the VIORA files. |
+| `git diff --check -- apps/web/src/components/robot/viora-companion.tsx apps/web/src/components/robot/robot.css` | No whitespace errors after removing the final blank line. |
+
+### VIORA event and gesture coverage extension (18 December 2026)
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Updated `apps/web/src/components/robot/viora-controller.ts` | Added mappings for requirements editing, architecture selection, comparison, reports, authentication starts and successes, password strength, training failure, and cancellation. Existing catalog accessories remain clip-driven. |
+| Updated `apps/web/src/components/robot/viora-companion.tsx` and `robot.css` | Added automatic form/status observation, direct head/hand/chest/feet/double-tap reactions, and password-entry eye closure. The dismiss cross remains the only visible VIORA control. |
+| `tsc.cmd --noEmit --pretty false` from `apps/web` | Exit 0. |
+| `git diff --check -- apps/web/src/components/robot/viora-companion.tsx apps/web/src/components/robot/viora-controller.ts apps/web/src/components/robot/robot.css` | No whitespace errors. |

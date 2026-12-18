@@ -52,6 +52,7 @@ export function PlaygroundPanel({ models, defaultModelId, projectId, inferencePa
     const selectedFile = file;
     if (!selectedFile) return;
     setStatus("running"); setError(null); setPredictions([]); setFeedback(null);
+    window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Prediction started", priority: 4, durationMs: 0 } }));
     const started = performance.now();
     try {
       const body = new FormData(); body.append("file", selectedFile); body.append("model_id", modelId);
@@ -60,8 +61,9 @@ export function PlaygroundPanel({ models, defaultModelId, projectId, inferencePa
       const payload = await response.json() as { predictions?: Prediction[] };
       if (!Array.isArray(payload.predictions)) throw new Error("The response did not contain predictions.");
       setPredictions(payload.predictions.filter((item) => typeof item.label === "string" && Number.isFinite(item.probability)));
+      window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Prediction complete", priority: 4, durationMs: 4200 } }));
       setLatencyMs(Math.round(performance.now() - started)); setStatus("idle");
-    } catch (cause) { setStatus("error"); setError(cause instanceof Error ? cause.message : "Prediction failed safely."); }
+    } catch (cause) { window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Error", priority: 5, durationMs: 3200 } })); setStatus("error"); setError(cause instanceof Error ? cause.message : "Prediction failed safely."); }
   }
 
   return <section aria-labelledby="playground-heading" className="space-y-5 rounded-2xl border bg-card p-5 shadow-sm">
