@@ -7,16 +7,18 @@ from alembic import context
 from sqlalchemy import create_engine
 
 from app.models import Base
+from app.core.config import load_dotenv
 
 
 config = context.config
+load_dotenv()
 if config.config_file_name:
     fileConfig(config.config_file_name)
 target_metadata = Base.metadata
 
 
 def database_url() -> str:
-    url = os.getenv("DATABASE_URL")
+    url = os.getenv("MIGRATION_DATABASE_URL") or os.getenv("DATABASE_URL")
     if not url or not url.startswith("postgresql+psycopg://"):
         raise RuntimeError("A postgresql+psycopg DATABASE_URL is required for migrations")
     return url

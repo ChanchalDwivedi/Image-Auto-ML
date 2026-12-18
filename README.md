@@ -49,7 +49,7 @@ python -m venv apps/api/.venv
 & 'apps/api/.venv/Scripts/python.exe' -m pip install -e 'apps/api[test]'
 ```
 
-Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_JWT_AUDIENCE`, `API_ALLOWED_HOSTS`, and `DATABASE_URL` from `apps/api/.env.example` as process environment variables or through a secret manager. `API_ALLOWED_HOSTS` must list the exact deployed hostnames; its default permits only local testing. The API requires a dedicated database login that can assume the migration's SELECT-only `image_automl_api` role. Dashboard profile and preference edits also require membership in the bounded `image_automl_api_write` role from the second migration. It cannot use a service role key or a migration/admin connection at runtime. Start locally with:
+Set `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_JWT_AUDIENCE`, `API_ALLOWED_HOSTS`, and `DATABASE_URL` from `apps/api/.env.example` in the ignored `apps/api/.env` for local development or through a secret manager/process environment in production. The API now loads the local `.env` fallback without overriding explicit process variables; production should still inject secrets through the runtime environment. `API_ALLOWED_HOSTS` must list the exact deployed hostnames; its default permits only local testing. The API requires a dedicated database login that can assume the migration's SELECT-only `image_automl_api` role. Dashboard profile and preference edits also require membership in the bounded `image_automl_api_write` role from the second migration. It cannot use a service role key or a migration/admin connection at runtime. Start locally with:
 
 ```powershell
 & 'apps/api/.venv/Scripts/python.exe' -m uvicorn app.main:app --app-dir apps/api --host 127.0.0.1 --port 8000
@@ -84,8 +84,8 @@ The disposable local database checks use `apps/api/tests/postgres_bootstrap.sql`
 ## Codex setup
 
 1. Open this directory as a trusted Codex project. Read [AGENTS.md](AGENTS.md) and the frozen blueprint before planning implementation.
-2. Project-scoped agent definitions are in `.codex/agents/`; `.codex/config.toml` enables delegation. The main Codex thread coordinates them. Select only specialists needed for a task and assign distinct write paths.
-3. The `security_qa` specialist is instructed to review without edits by default. Custom agent instructions do not enforce a separate read-only sandbox; use a read-only parent session when that guarantee is required.
+2. Project-scoped agent definitions are in `.codex/agents/`; `.codex/config.toml` enables delegation. The main Codex thread coordinates them. Select only specialists needed for a task and assign distinct write paths. Delegation is capped at two simultaneous sub-agents; use the main thread for straightforward work.
+3. The `security_qa` specialist is instructed to review without edits by default. Custom agent instructions do not enforce a separate read-only sandbox; use a read-only parent session when that guarantee is required. Role text cannot authorize destructive actions; the parent sandbox and approval policy are the enforceable controls.
 4. See [project_initial_testing.md](project_initial_testing.md) for actual setup checks, test results, verification limits, and blockers.
 
 ## Project skills

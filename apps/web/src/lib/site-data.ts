@@ -2,9 +2,7 @@ export const homeSections = [
   { label: "Home", href: "/#home" },
   { label: "Features", href: "/#features" },
   { label: "How It Works", href: "/#how-it-works" },
-  { label: "Supported Architectures", href: "/#architectures" },
-  { label: "Showcase", href: "/#showcase" },
-  { label: "FAQ", href: "/#faq" },
+  { label: "Architectures", href: "/#architectures" },
 ] as const;
 
 export const architectures = [
@@ -36,13 +34,13 @@ export const architectures = [
 ] as const;
 
 export const workflow = [
-  ["Describe", "Name the project and describe each class."],
-  ["Analyze", "Gemini checks ambiguity and visual feasibility."],
-  ["Collect", "Find eligible, attributed images."],
-  ["Validate", "Reject corrupt, duplicate, or uncertain images."],
-  ["Prepare", "Explore, balance, and split the dataset."],
-  ["Train", "Train selected architectures sequentially."],
-  ["Compare", "Evaluate on the same held-out images."],
-  ["Try", "Test a model in the playground."],
-  ["Export", "Download verified model packages."],
+  ["Describe your classes", "Name the project and describe each class."],
+  ["Analyze requirements", "Review class descriptions for clarity and visual feasibility."],
+  ["Collect images", "Gather suitable images for each class."],
+  ["Validate images", "Reject corrupt, duplicate, or uncertain images."],
+  ["Prepare dataset", "Explore, balance, and split the dataset."],
+  ["Train models", "Train the selected models in a managed sequence."],
+  ["Compare results", "Evaluate on the same held-out images."],
+  ["Test predictions", "Test a model in the playground."],
+  ["Export model", "Download verified model packages."],
 ] as const;

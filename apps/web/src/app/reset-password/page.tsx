@@ -14,7 +14,7 @@ export default async function ResetPasswordPage({ searchParams }: { searchParams
   const cookieStore = await cookies();
   const { data, error } = auth ? await auth.auth.getUser() : { data: { user: null }, error: null };
   const allowed = query.state !== "invalid" && !!data.user && !error && validRecoveryCookie(cookieStore.get(recoveryCookieName)?.value, data.user.id);
-  return <AuthShell title="Choose a new password" intro="Use the recovery link from your email to open this form.">
+  return <AuthShell title="Choose a new password" intro="Use the recovery link from your email to open this form." illustration="/illustrations/forgot-password.svg">
     {!auth ? <AuthUnavailable /> : allowed ? <ResetForm /> : <>
       <AuthMessage error>This recovery link is invalid, expired, or already used. Request a new link.</AuthMessage>
       <p className="auth-switch"><Link href="/forgot-password">Request another link</Link></p>

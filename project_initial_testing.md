@@ -100,7 +100,7 @@ Scope: skill review and authoring only. The blueprint was rechecked as a 23-page
 | Independent `security_qa` read-only retest | The three findings were fixed. Reviewer identified one remaining README wording error about requiring a restart for discovery; it was corrected to restart Codex only if the new skills do not appear. No files were edited by the reviewer. |
 | Final bundled Python manifest/documentation assertion, `git diff --check`, `git status --short`, `git ls-files -u` | Exit 0: `PASS: two valid project skill manifests, provenance, README, test record`. No whitespace error or unmerged paths; Git emitted LF/CRLF warnings. Modified README and this record; untracked `.agents/` and `docs/` contain the new skills and registry. |
 
-The custom skills contain instructions only. The `playwright` wrapper uses unpinned `npx --yes --package @playwright/cli`, which could download software; it was not executed. The Vercel web-design skill's redistribution license was not verified, so it was not copied into this project. Upstream release commits for other installed snapshots remain unverified; the local hashes pin what was audited. The repository's own license has not yet been selected. Future implementation still needs the Module 0 prerequisite inventory and approval for any installation, spending, destructive action, commit, push, or deployment.
+The custom skills contain instructions only. The `playwright` wrapper uses unpinned `npx --yes --package @playwright/cli`, which could download software; it was not executed. The Vercel web-design skill's redistribution license was not verified, so it was not copied into this project. Upstream `main` commits for the reviewed external skill repositories were verified later and recorded in the registry. External skills remain user-level dependencies and no third-party skill files are redistributed. Project-license selection is deferred until source distribution is planned. Future implementation still needs the Module 0 prerequisite inventory and approval for any installation, spending, destructive action, commit, push, or deployment.
 
 ### Files changed in this pass
 
@@ -394,3 +394,355 @@ The admin function statement timeout is 2 seconds and API database errors return
 | Updated `apps/web/src/components/robot/viora-companion.tsx` and `robot.css` | Added automatic form/status observation, direct head/hand/chest/feet/double-tap reactions, and password-entry eye closure. The dismiss cross remains the only visible VIORA control. |
 | `tsc.cmd --noEmit --pretty false` from `apps/web` | Exit 0. |
 | `git diff --check -- apps/web/src/components/robot/viora-companion.tsx apps/web/src/components/robot/viora-controller.ts apps/web/src/components/robot/robot.css` | No whitespace errors. |
+
+### Skill upstream commit verification (18 December 2026)
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| `git ls-remote https://github.com/vercel-labs/agent-skills.git refs/heads/main` | Exit 0. Verified upstream `main` commit `18e8440f8e9eebe072fe1617bf19af957e942a97`. |
+| `git ls-remote https://github.com/supabase/agent-skills.git refs/heads/main` | Exit 0. Verified upstream `main` commit `c9be0e931b7930f7d02126d04774d904c381e7d7`. |
+| `git ls-remote https://github.com/openai/skills.git refs/heads/main` | Exit 0. Verified upstream `main` commit `49f948faa9258a0c61caceaf225e179651397431`. |
+| Read `docs/skill_registry.md` and repository root | Upstream commit references were recorded in the registry. External skills remain user-level dependencies and no third-party skill files are redistributed. No project `LICENSE`, `COPYING`, or `NOTICE` file exists; project-license selection is deferred until source distribution is planned. |
+
+### Supplied illustration and logo asset integration (18 December 2026)
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Inventory `Illustration/` and `Logo/` | Found 28 supplied PNG assets, including state illustrations and logo/icon variants. The original folders were preserved. |
+| Copy supplied assets to `apps/web/public/illustrations/` and `apps/web/public/brand/` | Copied all supplied illustrations with web-safe filenames. Copied favicon, application icon, maskable icon, monochrome variants, standalone logo, and standalone symbol. |
+| Updated layout, manifest, header, footer, auth shell, auth pages, not-found, error, offline, projects-empty, notifications-empty, and global styles | Logo is used in site chrome and metadata. PWA icons are populated. Relevant supplied illustrations are used for auth and state screens. |
+| `tsc.cmd --noEmit --pretty false` from `apps/web` | Exit 0. |
+| `next.cmd build` from `apps/web` | Exit 0. All application routes compiled and generated successfully. |
+| `git diff --check` on asset integration files | No whitespace errors. |
+
+### SVG asset counterparts (18 December 2026)
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Generated SVG counterparts for all supplied PNG assets in `apps/web/public/brand/` and `apps/web/public/illustrations/` | 35 SVG files generated. Each SVG preserves the original PNG exactly through a relative `<image>` reference. Original PNGs remain available for PWA compatibility and fallback use. |
+| Updated visible site and state references from PNG to SVG | Header, footer, favicon metadata, auth states, error/offline states, projects empty state, and notifications empty state now use SVG URLs. Manifest install icons remain PNG for broad platform compatibility. |
+| Local asset requests for `/brand/standalone-symbol.svg`, `/brand/favicon.svg`, `/illustrations/login.svg`, and `/illustrations/no-projects.svg` | HTTP 200 with `image/svg+xml`. |
+| `tsc.cmd --noEmit --pretty false` and `next.cmd build` from `apps/web` | Both exited 0. |
+
+The SVG files are fidelity-preserving wrappers, not traced vector redraws. They embed the original PNG bytes directly so browser rendering does not depend on a relative nested asset request. A true vector trace would alter the detailed supplied illustrations and requires a separate design decision.
+
+### Transparent logo and broader illustration placement (18 December 2026)
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Inspect supplied logo alpha channels | Logo PNGs had opaque white corners. The supplied monochrome-dark PNG was entirely white and could render as a white square. |
+| Process public logo copies and regenerate SVGs | White backgrounds were removed from public logo copies while original source files remained unchanged. The monochrome-dark public variant was rebuilt as a transparent white mark from the supplied monochrome-light mark. SVGs were regenerated with embedded transparent artwork. |
+| Updated state placements | Supplied SVG illustrations are now used across site chrome, auth, error, offline, dashboard loading, project empty/access states, model states, assistant empty state, notifications empty state, and export waiting state. |
+| `tsc.cmd --noEmit --pretty false` and `next.cmd build` from `apps/web` | Both exited 0. |
+| `git diff --check` on source and testing record | No whitespace errors. |
+
+### Global floating assistant launcher (18 December 2026)
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Updated `AssistantLauncher`, `SiteChrome`, dashboard navigation, and global styles | Assistant is available as a fixed floating button on public and authenticated pages. The separate dashboard sidebar link was removed. |
+| `npx tsc --noEmit --pretty false` from `apps/web` | Exit 0. |
+| `npx next build` from `apps/web` | Exit 0. All application routes compiled and generated successfully. |
+
+### ClasViora hero typewriter identity (18 December 2026)
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Updated `HeroMedia` and `HomeHero` | The full hero video now carries the site name `ClasViora` as an automatic typewriter animation that writes, pauses, deletes, and repeats. |
+| Reduced-motion handling | Users who request reduced motion receive the complete name without the typing loop. |
+| `npx tsc --noEmit --pretty false` from `apps/web` | Exit 0. |
+| `npx next build` from `apps/web` | Exit 0. All application routes compiled and generated successfully. |
+
+### Features card flow and illustration treatment (18 December 2026)
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Updated `FeaturesSection` and homepage styles | Desktop now shows four feature cards per row, with three at intermediate widths and one on mobile. Supplied illustrations are visible inside each card with hover/focus lift and accent rules. |
+| Preserved existing feature content and brand tokens | No feature copy or approved color tokens were replaced. |
+| `npx tsc --noEmit --pretty false` from `apps/web` | Exit 0. |
+| `npx next build` from `apps/web` | Exit 0. All application routes compiled and generated successfully. |
+
+### Six-feature homepage scope (18 December 2026)
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Reduced `FeaturesSection` to the requested six items | AI requirement analysis; Image collection; Dataset validation and preparation; Automated model training; Model evaluation; Model exports. |
+| Updated heading and visual treatment | Section heading is now “Features”. Decorative illustration background was removed; each card keeps a supplied SVG illustration with transparent presentation. |
+| `npx tsc --noEmit --pretty false` from `apps/web` | Exit 0. |
+| `npx next build` from `apps/web` | Exit 0. All application routes compiled and generated successfully. |
+
+### Radial How It Works workflow (18 December 2026)
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Updated workflow labels in `site-data.ts` | Uses the requested nine titles: Describe your classes; Analyze requirements; Collect images; Validate images; Prepare dataset; Train models; Compare results; Test predictions; Export model. |
+| Updated `WorkflowSection` and responsive CSS | Desktop uses a central Image AutoML hub with connected radial step cards. Tablet/mobile fall back to an ordered card flow for readability. |
+| `npx tsc --noEmit --pretty false` from `apps/web` | Exit 0. |
+| `npx next build` from `apps/web` | Exit 0. All application routes compiled and generated successfully. |
+
+### Ordered workflow cards with hover descriptions (18 December 2026)
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Reworked `WorkflowSection` markup and styles | Steps now render in explicit numeric order. Desktop uses a three-column sequence with directional connectors, tablet uses two columns, and mobile uses one column. |
+| Simplified step content | Only the number, icon, and main title are visible by default. The existing description appears as a hover/focus tooltip. |
+| `npx tsc --noEmit --pretty false` from `apps/web` | Exit 0. |
+| `npx next build` from `apps/web` | Exit 0. All application routes compiled and generated successfully. |
+
+### Radial workflow reference match (18 December 2026)
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Updated `WorkflowSection` structure | Desktop now uses a central circular “How it works” hub, curved ring treatment, and numbered cards arranged around the hub in sequence. |
+| Responsive fallback | Tablet and mobile retain the same ordered cards in a readable grid/column layout. |
+| `npx tsc --noEmit --pretty false` from `apps/web` | Exit 0. |
+| `npx next build` from `apps/web` | Exit 0. All application routes compiled and generated successfully. |
+
+### Client-facing copy confidentiality pass (18 December 2026)
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Reviewed homepage workflow tooltips, feature descriptions, FAQ, documentation, privacy, terms, cookies, and profile copy | Removed provider names, internal implementation names, framework/export terminology, and service-specific logic from client-facing descriptions. Replaced them with outcome-focused language. |
+| `npx tsc --noEmit --pretty false` from `apps/web` | Exit 0. |
+
+### Architecture illustration card UI (18 December 2026)
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Inspected updated `apps/web/public/illustrations/Architectures/` assets | Found five updated architecture PNGs and regenerated matching transparent-preserving SVG wrappers. |
+| Updated `ArchitecturesSection` | Architecture cards now use a split image-and-information layout inspired by the supplied reference, with responsive single-column behavior on small screens. |
+| `npx tsc --noEmit --pretty false` from `apps/web` | Exit 0. |
+| `npx next build` from `apps/web` | Exit 0. All application routes compiled and generated successfully. |
+| `git diff --check` | No whitespace errors. |
+
+### Reference-led public UI composition (18 December 2026)
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Reviewed the supplied desktop reference as a layout template | Preserved existing content and color tokens; used the reference for page rhythm, compact panels, headings, navigation, and illustration placement only. |
+| Updated shared `ContentPage`, public informational pages, and `HeroMedia` | About, Contact, Documentation, Privacy, Terms, Cookies, and the homepage hero now use supplied illustration assets in dedicated layout slots. |
+| `npx tsc --noEmit --pretty false` from `apps/web` | Exit 0. |
+| `npx next build` from `apps/web` | Exit 0. All application routes compiled and generated successfully. |
+
+### Header, theme selector, floating chatbot, and footer finalization (18 December 2026)
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Updated public navigation | Header now contains Home, Features, How It Works, Architectures, and Projects. About, Contact, Showcase, FAQ, Supported Architecture wording, and Get Started were removed from the main navigation. |
+| Updated theme handling and selector styles | System remains an available option but resolves to light mode. Theme option text/background colors now follow the active theme, including dark mode. |
+| Updated floating assistant control | The floating chatbot trigger now displays only the message icon while retaining an accessible label and open/close behavior. |
+| Redesigned `SiteFooter` | Added four-column Product, Resources, Legal, and brand sections with dynamic copyright year and responsive layout. |
+| `npx tsc --noEmit --pretty false` from `apps/web` | Exit 0. |
+| `npx next build` from `apps/web` | Exit 0. All application routes compiled and generated successfully. |
+| `git diff --check` | No whitespace errors. |
+
+### Light/dark-only theme selection (18 December 2026)
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Updated public and dashboard theme selectors | Removed the System option. Light and Dark are the only visible choices, and Light is the default/fallback. Legacy stored or server `system` values are normalized to Light. |
+| Updated documentation and cookie wording | User-facing text now describes light/dark preferences with light as the default. |
+| `npx tsc --noEmit --pretty false` from `apps/web` | Exit 0. |
+| `npx next build` from `apps/web` | Exit 0. All application routes compiled and generated successfully. |
+
+### Remote guest demo video (18 December 2026)
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Replaced the browser-only guest form in `GuestDemo` | The homepage demo section is now an informational remote video player. It does not collect or submit project inputs. |
+| Added remote URL handling | `NEXT_PUBLIC_DEMO_VIDEO_URL` supports YouTube, Vimeo, and direct video URLs. Until configured, a clear “Demo video coming soon” state is shown. |
+| Updated homepage and policy/documentation copy | Links and copy now refer to the remote product walkthrough instead of a local guest form. |
+| `npx tsc --noEmit --pretty false` from `apps/web` | Exit 0. |
+| `npx next build` from `apps/web` | Exit 0. All application routes compiled and generated successfully. |
+
+### Homepage template execution (18 December 2026)
+
+| Actual command or verification | Observed result |
+| --- | --- |
+| Reviewed the six supplied homepage template images | Treated them as layout references only. Existing product copy, brand colors, and supplied illustration assets remain the source of truth. |
+| Updated `FeaturesSection` | Features now use a three-column desktop grid with supplied illustration reveals on card hover/focus. |
+| Updated `WorkflowSection` styling | Workflow now uses a three-column desktop path suitable for the supplied nine-step flow. |
+| Updated `ArchitecturesSection` | Architecture cards use centered three-column layout and supplied illustration reveals on hover. |
+| `npx tsc --noEmit --pretty false` from `apps/web` | Exit 0. |
+| `npx next build` from `apps/web` | Exit 0. All application routes compiled and generated successfully. |
+## Demo video CTA frame
+
+- Replaced the demo fallback's illustration treatment with a CSS video-frame preview and play affordance.
+- Kept configured remote video playback unchanged; the preview is used only when no remote URL is configured.
+- Validation pending because the shell helper was unavailable in this session.
+
+## Header navigation cleanup
+
+- Removed Get Started, How It Works, and Architectures from desktop and mobile navigation.
+- Preserved the homepage sections and Projects route.
+- TypeScript check: npx tsc --noEmit --pretty false (passed).
+## Demo video call-to-action card
+
+- Updated the no-URL demo state to a compact split CTA: product-demo copy and action on the left, a CSS video frame with play affordance on the right.
+- No illustration asset is used in this CTA. Configured YouTube, Vimeo, or direct video URLs still render as the actual player.
+- `npx tsc --noEmit --pretty false`: passed.
+- `git diff --check`: passed (only existing line-ending warnings).
+## Hero typewriter cursor correction
+
+- The caret now follows only the currently visible text instead of sitting after hidden characters.
+- The typewriter loop still reveals and removes characters, and the reduced-motion path remains instant.
+- `npx tsc --noEmit --pretty false`: passed.
+## Hero video-only presentation
+
+- Removed the fallback CTA, helper copy, and status banner from the hero.
+- Hero now presents only the CLASVIORA typewriter overlay over the background video.
+- YouTube/Vimeo embeds use autoplay, mute, loop, and hidden controls; direct videos use autoplay, mute, loop, and no controls.
+- `npx tsc --noEmit --pretty false`: passed.
+## Illustration refresh audit
+
+- Audited all illustration references across public pages, authentication, dashboard states, assistant, and architecture cards.
+- Regenerated missing transparent SVG counterparts for every current public illustration PNG; architecture SVG references remain in place.
+- Verified every `/illustrations/*.svg` source reference resolves to a file under `apps/web/public`.
+- `npx tsc --noEmit --pretty false`: passed.
+## Website readiness audit
+
+- Direct `npx tsc --noEmit --pretty false` passed.
+- Unit/contract tests passed: 13 tests.
+- Production `next build` completed and generated all listed routes.
+- `npx eslint .` fails on `hero-media.tsx` (`react-hooks/set-state-in-effect`); 24 additional warnings remain, mainly unoptimized `<img>` elements plus unused/dependency warnings.
+- Browser E2E, hosted Supabase flows, SMTP, Google OAuth, production redirects, video hosting, API/worker deployment, and real model-training data were not verified.
+- No Dockerfile, Compose file, Caddyfile, or CI workflow was found in the repository during this audit.
+## Lint gate remediation
+
+- Fixed the reduced-motion typewriter effect so state is scheduled asynchronously instead of synchronously inside the effect.
+- Removed unused playground model state and unused home-section import.
+- Memoized comparison rows to stabilize the sorting hook dependency.
+- `npx eslint .`: 0 errors, 21 warnings (all image optimization warnings for existing `<img>` usage).
+- `npx tsc --noEmit --pretty false`: passed.
+- Frontend tests: 13 passed.
+- `npx next build`: passed.
+## Image optimization cleanup
+
+- Added a shared `Illustration` wrapper around `next/image` for local illustrations and blob previews.
+- Converted homepage, architecture, auth, content, dashboard state, assistant, error, offline, header, and footer images.
+- `npx eslint .`: passed with 0 errors and 0 warnings.
+- `npx tsc --noEmit --pretty false`: passed.
+- Frontend tests: 13 passed.
+- `npx next build`: passed.
+## Floating chatbot visual redesign
+
+- Redesigned the open assistant panel as a rounded, soft-gradient workspace inspired by the supplied reference.
+- Added a welcome heading, four suggested prompt chips, and a pill-shaped composer with add and microphone affordances.
+- Prompt chips now populate the composer without adding new backend behavior; existing safe unavailable-service handling remains.
+- Preserved the icon-only floating launcher and workspace/public access behavior.
+- `npx eslint .`: passed.
+- `npx tsc --noEmit --pretty false`: passed.
+- `npx next build`: passed.
+## Authentication readiness kickoff
+
+- Added `apps/web/.env.example` with browser-safe Supabase, canonical site, recovery secret, API origin, and demo-video keys.
+- Added `docs/supabase-live-verification.md` with the hosted Auth, SMTP, Google OAuth, redirect, migration, and two-account RLS checklist.
+- Local API auth/profile run: 7 passed, 5 PostgreSQL-dependent cases skipped; no hosted Supabase result claimed.
+## Registration diagnosis
+
+- Read-only request to the configured Supabase Auth settings endpoint returned HTTP 200.
+- Signup is enabled (`disable_signup=false`).
+- Email provider is enabled and email confirmation is enabled (`mailer_autoconfirm=false`).
+- Google provider is enabled.
+- Local environment keys are present, but `AUTH_RECOVERY_SIGNING_SECRET` is only 18 characters and must be replaced with a random value of at least 32 characters for recovery flows.
+- No account was created during diagnosis; live registration still requires restarting the dev server after `.env.local` changes and testing with a fresh email address.
+## Registration endpoint check
+
+- `http://127.0.0.1:3000/register` returned HTTP 200 and contains the registration form.
+- Supabase Auth settings endpoint returned HTTP 200 with signup enabled, email enabled, Google enabled, and confirmation required.
+- Deliberately invalid signup input returned the expected HTTP 400 `validation_failed` response; no account was created.
+- A real successful signup was not attempted because it would create an external account and requires a test email controlled by the owner.
+## Registration diagnostics
+
+- Registration now shows the exact Supabase error in development only; production retains the generic safe message.
+- This distinguishes invalid redirect configuration, duplicate accounts, rate limits, and provider failures without weakening production error handling.
+- TypeScript and ESLint passed after the change.
+## Supabase authentication foundation verification
+
+- Environment keys checked without printing values: all required web keys are present; publishable key length 46, legacy anon key length 208, site URL present, API origin present, recovery secret length 64.
+- Sensitive files are ignored by Git: `apps/web/.env.local` via `.gitignore:9` and `apps/api/.env` via `.gitignore:8`.
+- Supabase Auth settings request returned HTTP 200. Signup is enabled, email auth is enabled, Google is enabled, and `mailer_autoconfirm=false` (confirmation required).
+- Local registration page returned HTTP 200 and contained the registration form.
+- Generated callback URLs were `http://127.0.0.1:3000/auth/callback?type=email&next=%2Fdashboard` and `http://127.0.0.1:3000/auth/callback?type=recovery`; callback error handling returned the expected 307 redirects to safe internal routes.
+- The Next.js dev server predated the environment update, so only the local dev server was restarted. Registration page remained available after restart.
+- Authentication lint and validation tests passed: 6 tests passed, 0 failed; no signup, resend, recovery, or email request was triggered.
+- Live email delivery, SMTP, Google consent completion, session revocation timing, and hosted two-account RLS remain unverified by design.
+## Resend SMTP / live authentication foundation preflight
+
+- Environment keys checked without exposing values: all required web keys present; recovery secret length 64.
+- `apps/web/.env.local` is Git-ignored; `.env.example` remains an untracked template by design.
+- Supabase Auth settings endpoint returned HTTP 200; signup enabled, email enabled, Google enabled, confirmation required.
+- Local registration page returned HTTP 200 with the registration form present.
+- Relevant auth lint passed; authentication tests passed: 6 passed, 0 failed.
+- No signup, resend, recovery, or other email request was triggered.
+- SMTP credential configuration and Resend delivery logs are not exposed through the publishable Auth settings endpoint and require dashboard/manual verification.
+- Controlled live registration is paused until the owner supplies the authorized Resend test email address and confirms it may be used once.
+## API startup / profile 503 diagnosis
+
+- Uvicorn starts successfully on `127.0.0.1:8000` and `/health` returns HTTP 200.
+- Unauthenticated `/api/v1/profile` correctly returns HTTP 401.
+- The API shell has none of `SUPABASE_URL`, `SUPABASE_PUBLISHABLE_KEY`, `SUPABASE_JWT_AUDIENCE`, `API_ALLOWED_HOSTS`, `DATABASE_URL`, or `VALKEY_URL` set.
+- `apps/api/.env` is missing; FastAPI reads environment variables directly and does not load the web `.env.local` automatically.
+- Authenticated profile requests therefore cannot reach the configured database/auth boundary and may return HTTP 503 until the API environment is supplied.
+## Controlled Resend registration attempt
+
+- Authorized address: `dwivedichanchal1@gmail.com`.
+- Exactly one signup request was sent using a randomly generated in-memory temporary password; the password was not printed, persisted, or committed.
+- Supabase response: success; user ID returned; email remained unconfirmed; no session was created.
+- Email delivery and link opening now require manual confirmation by the owner. No retry was performed.
+## Confirmation email delivery investigation
+
+- No additional email request was made.
+- Supabase Auth settings remain reachable (HTTP 200); signup enabled, email enabled, and confirmation required.
+- No Resend API key, SMTP credential, or Supabase Management API token is stored in the project, so delivery/log APIs cannot be queried locally without exposing or adding credentials.
+- The application callback and signup configuration remain unchanged; the prior signup returned success with an unconfirmed user.
+- Delivery investigation is blocked on dashboard evidence from Supabase Auth Logs and Resend Logs.
+## Stage 4 — Database integration, RLS, and API security
+
+- Added safe local `.env` loading for FastAPI and Alembic; explicit process environment values remain authoritative. Pytest is isolated from developer credentials/host allowlists.
+- Verified `apps/api/.env` keys without exposing values: Supabase URL/key, JWT audience, allowed hosts, and database URL are set; Valkey remains empty/deferred.
+- Verified `apps/api/.env` is Git-ignored.
+- SQLAlchemy/Psycopg session-pooler connectivity passed: `SELECT 1` returned successfully.
+- Hosted database initially had zero public application tables, no `alembic_version`, and zero Auth users. No existing project/user data was present to preserve.
+- Applied Alembic migrations non-destructively through `20261218_0011` (head). Hosted `alembic_version` now reports `20261218_0011`; 19 public tables, 26 foreign keys, 150 check constraints, and 40 indexes are present.
+- Verified RLS enabled on every application table; 66 public policies present. Runtime roles `image_automl_api` and `image_automl_api_write` exist as `NOLOGIN`, `NOSUPERUSER`, `NOBYPASSRLS`.
+- Restarted local Uvicorn after the loader change; `/health` returned 200 and unauthenticated `/api/v1/profile` returned 401.
+- Backend regression suite: 46 passed, 7 skipped, 3 dependency warnings.
+- Hosted authenticated profile, two-account RLS, user profile creation/update, and admin authorization remain blocked until a confirmed test account and dedicated least-privilege API login are available.
+- Important security finding: the current session-pooler `DATABASE_URL` connects as `postgres`; replace it with the dedicated runtime login before treating production API security as complete.
+## 18 December 2026: approved prompts 1–17 completion audit
+
+Scope: read-only audit against `AGENTS.md`, the frozen `Project summary.pdf` (Master Project Blueprint 2.1), approved prompts 1–17, current source, migrations, tests, README, and Git state. No implementation changes, installs, commits, pushes, deployment, or external writes were performed in this audit.
+
+| Check/command | Observed result |
+| --- | --- |
+| `git status --short --branch` | On `main`; working tree already contains broad user changes and untracked branding/illustration/docs files. No reset or cleanup performed. |
+| Bundled Python `pypdf.PdfReader('Project summary.pdf')` | 23 pages extracted successfully. Blueprint is a requirements baseline and explicitly says code, cloud, benchmarks, quotas, and conversion tests are not established by the document itself. |
+| `npm run test --script-shell=powershell` | Exit 0; 13 frontend unit/contract tests passed. |
+| `npm run lint --script-shell=powershell` | Exit 0. |
+| `npm run typecheck --script-shell=powershell` | Exit 0. |
+| `npm run build --script-shell=powershell` | Exit 0; Next.js production build compiled and generated the current public/auth/dashboard routes. |
+| `apps/api/.venv/Scripts/python.exe -m pytest apps/api/tests -q` | Exit 0; 46 passed, 7 skipped, 3 warnings in 27.35s. Skips are dependency/hosted-service gates, not proof of live integration. |
+| Source inspection of wizard, processing, worker, ML, export, playground, assistant, robot, PWA, notification, lifecycle, and admin modules | Confirmed the prompt matrix below. The creation page, training submission, export request, assistant UI send path, worker/data acquisition, push delivery, and full admin controls explicitly remain pending/unavailable. |
+
+Overall finding: no prompt 1–17 is fully release-complete against the blueprint acceptance gates. Prompts 1–3 have the strongest implemented baseline; prompts 4–6 have substantial foundation/contracts; prompts 7–17 are partial or scaffolding until real connected services, artifacts, worker execution, and live security/device tests exist.
+
+Changed files in this audit: `project_initial_testing.md` only.
+
+## 19 December 2026: Module 01 agent configuration completion
+
+Scope: approved Prompt 01 only. No application functionality, Supabase credentials, migrations, packages, external APIs, commits, pushes, or deployment were changed.
+
+| Check/command | Observed result |
+| --- | --- |
+| Local runner probe: `Get-Location; Write-Output 'RUNNER_OK'; Get-Date -Format o` | Exit 0; runner available in `D:\Hackathon\Image Auto ML`. |
+| `codex --version` | `codex-cli 0.179.0-alpha.5.1`. |
+| `codex --strict-config -C <workspace> exec --help` | Exit 0; installed CLI exposes strict config, read-only/workspace-write sandbox selection, `--subagents`, `--no-subagents`, and `--ephemeral`. |
+| Bundled Python `tomllib` assertion over `.codex/config.toml` and `.codex/agents/*.toml` | Exit 0; exactly eight unique roles, filename/name matches, each role has only recognized `name`, `description`, and `developer_instructions` fields, and `max_concurrent_threads_per_session = 2`. |
+| Fresh `codex exec --strict-config --ephemeral --no-subagents --sandbox read-only ...` | Live session started with Codex `0.179.0-alpha.5.1`, `sandbox: read-only`; discovered all eight roles and cap 2. The model's optional Python parse failed because `python` is not on that fresh session's PATH; the parent bundled-Python assertion passed independently. No files changed. |
+| Fresh `codex exec --strict-config --ephemeral --subagents --sandbox read-only ...` | Live delegation succeeded. Exactly one bounded `security_qa` review returned: role `security_qa`, 8 role files, no missing required fields, read-only by instruction, no modified files, no blockers. |
+| `git diff -- AGENTS.md README.md .codex/config.toml`; `git status --short --branch` | Only Module 01 changes in those three files plus the existing user worktree changes. No unrelated application, database, credential, or migration changes were made by this module. |
+
+Runtime limitation: the delegated review proved coordination and one read-only delegation under a read-only parent, but it did not attempt a write. A role TOML cannot enforce permissions; hard read-only behavior is controlled by the parent session sandbox. Three-agent saturation was not attempted; the configured cap of two is statically validated and documented.
+
+Module 01 changed files: `.codex/config.toml`, `AGENTS.md`, `README.md`, and this record.

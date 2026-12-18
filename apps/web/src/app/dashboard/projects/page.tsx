@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { Illustration } from "@/components/illustration";
 import { useQuery } from "@tanstack/react-query";
 import { dashboardRequest } from "@/lib/dashboard/client-api";
 import type { ProjectList, ProjectStatus } from "@/lib/dashboard/types";
@@ -32,7 +33,7 @@ export default function ProjectsPage() {
     {result.isPending ? <div className="app-state" role="status">Loading projects…</div> : result.isError ?
       <div className="app-state" role="alert">Projects could not be loaded. <button type="button" onClick={() => result.refetch()}>Retry</button></div> :
       <>{result.data.items.length ? <div className={view === "grid" ? "app-project-grid" : "app-project-list"}>{result.data.items.map((project) => <ProjectCard key={project.id} project={project} />)}</div> :
-        <div className="app-state">{search || status ? "No projects match these filters." : "No projects yet. Project creation is not available in this stage."}</div>}
+        <div className="app-state"><Illustration className="state-illustration state-illustration-small" src={search || status ? "/illustrations/no-search-results.svg" : "/illustrations/no-projects.svg"} alt="" />{search || status ? "No projects match these filters." : "No projects yet. Project creation is not available in this stage."}</div>}
         <div className="app-pagination"><span>Page {page} · {result.data.total} {result.data.total === 1 ? "project" : "projects"}</span>
           <button className="app-button" type="button" disabled={page <= 1} onClick={() => setPage(page - 1)}>Previous</button>
           <button className="app-button" type="button" disabled={page * result.data.page_size >= result.data.total} onClick={() => setPage(page + 1)}>Next</button></div></>}

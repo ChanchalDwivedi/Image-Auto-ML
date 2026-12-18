@@ -5,6 +5,7 @@ import { useQuery } from "@tanstack/react-query";
 import { dashboardRequest } from "@/lib/dashboard/client-api";
 import type { Profile, Summary } from "@/lib/dashboard/types";
 import { ProjectCard } from "@/components/dashboard/project-card";
+import { Illustration } from "@/components/illustration";
 
 export default function DashboardPage() {
   const profile = useQuery({ queryKey: ["profile"], queryFn: ({ signal }) => dashboardRequest<Profile>("profile", { signal }), retry: 1 });
@@ -22,6 +23,6 @@ export default function DashboardPage() {
         <div className="app-stat"><span>Completed models</span><strong>{summary.data.model_count ?? "—"}</strong>{summary.data.model_count === null && <small className="app-muted">Model tracking is pending</small>}</div>
       </div><section className="app-panel" aria-labelledby="recent-heading"><div className="app-page-head"><div><h2 id="recent-heading">Recent projects</h2><p>Most recently updated projects in your account.</p></div><Link href="/dashboard/projects">View all</Link></div>
         {summary.data.recent_projects.length ? <div className="app-project-grid">{summary.data.recent_projects.map((project) => <ProjectCard key={project.id} project={project} />)}</div> :
-          <div className="app-state">No projects yet. Project creation is not available in this stage.</div>}</section></>}
+          <div className="app-state"><Illustration className="state-illustration state-illustration-small" src="/illustrations/no-projects.svg" alt="" />No projects yet. Project creation is not available in this stage.</div>}</section></>}
   </div>;
 }

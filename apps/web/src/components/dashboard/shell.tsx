@@ -4,7 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, BookOpen, Bot, ChevronLeft, ChevronRight, CircleHelp, FolderOpen, LayoutDashboard,
+import { Bell, BookOpen, ChevronLeft, ChevronRight, CircleHelp, FolderOpen, LayoutDashboard,
   LogOut, Menu, Plus, Settings, Shield, UserRound, X } from "lucide-react";
 import { ThemeSelect } from "@/components/theme-select";
 import { browserAuth, clearPrivateBrowserCaches } from "@/lib/auth/browser";
@@ -18,7 +18,6 @@ const nav = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/dashboard/projects", label: "My Projects", icon: FolderOpen },
   { href: "/dashboard/projects/new", label: "Create Project", icon: Plus },
-  { href: "/dashboard/assistant", label: "AI Assistant", icon: Bot },
   { href: "/dashboard/notifications", label: "Notifications", icon: Bell },
   { href: "/docs", label: "Documentation", icon: BookOpen },
   { href: "/dashboard/help", label: "Help & Support", icon: CircleHelp },
@@ -38,14 +37,15 @@ function DashboardTheme() {
     try {
       const saved = await dashboardRequest<Preferences>("preferences", { method: "PATCH", body: { theme } });
       queryClient.setQueryData<Preferences>(["preferences"], (current) => current ? { ...current, theme, updated_at: saved.updated_at } : saved);
-      document.documentElement.dataset.theme = theme === "system" ? (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light") : theme;
+      document.documentElement.dataset.theme = theme === "dark" ? "dark" : "light";
       try { localStorage.setItem("image-automl-theme", theme); window.dispatchEvent(new Event("image-automl-theme-change")); } catch { /* The server preference is saved. */ }
     } catch { setSaveError(true); await preferences.refetch(); }
     finally { setSaving(false); }
   }
   if (!preferences.data) return <ThemeSelect />;
-  return <><label className="theme-control"><span className="sr-only">Color theme</span><select aria-label="Color theme" value={preferences.data.theme} disabled={saving}
-    onChange={(event) => change(event.target.value as Preferences["theme"])}><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
+  const selectedTheme = preferences.data.theme === "dark" ? "dark" : "light";
+  return <><label className="theme-control"><span className="sr-only">Color theme</span><select aria-label="Color theme" value={selectedTheme} disabled={saving}
+    onChange={(event) => change(event.target.value as "light" | "dark")}><option value="light">Light</option><option value="dark">Dark</option></select></label>
     {saveError && <span className="app-top-error" role="alert">Theme could not be saved.</span>}</>;
 }
 
@@ -123,18 +123,13 @@ function DashboardChrome({ userId, email, initialProfile, children }: ShellProps
     return () => document.removeEventListener("keydown", handleKey);
   }, [drawer]);
   useEffect(() => {
-    const media = window.matchMedia("(prefers-color-scheme: dark)");
-    const applySystem = () => {
-      if (preferences.data?.theme === "system") document.documentElement.dataset.theme = media.matches ? "dark" : "light";
-    };
     if (preferences.data?.theme) {
-      document.documentElement.dataset.theme = preferences.data.theme === "system" ? (media.matches ? "dark" : "light") : preferences.data.theme;
+      document.documentElement.dataset.theme = preferences.data.theme === "dark" ? "dark" : "light";
       try { localStorage.setItem("image-automl-theme", preferences.data.theme); window.dispatchEvent(new Event("image-automl-theme-change")); } catch { /* Storage can be unavailable. */ }
     }
-    media.addEventListener("change", applySystem);
     if (preferences.data?.reduced_motion) document.documentElement.dataset.reducedMotion = "true";
     else delete document.documentElement.dataset.reducedMotion;
-    return () => { media.removeEventListener("change", applySystem); delete document.documentElement.dataset.reducedMotion; };
+    return () => { delete document.documentElement.dataset.reducedMotion; };
   }, [preferences.data?.theme, preferences.data?.reduced_motion]);
   const name = initialProfile?.full_name.trim() || email.split("@")[0];
   const initials = name.split(/\s+/).slice(0, 2).map((part) => part[0]?.toUpperCase()).join("") || "U";

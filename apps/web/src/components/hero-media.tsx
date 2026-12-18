@@ -1,34 +1,36 @@
 "use client";
 
-import { useState } from "react";
-import Link from "next/link";
-import { ArrowRight, CirclePlay, ImageIcon, Play } from "lucide-react";
-import { motion, useReducedMotion } from "motion/react";
+import { useEffect, useState } from "react";
 
-export function HeroMedia() {
-  const [unavailable, setUnavailable] = useState(false);
-  const reduceMotion = useReducedMotion();
+const videoUrl = process.env.NEXT_PUBLIC_DEMO_VIDEO_URL?.trim() ?? "";
 
-  return <motion.div className="hero-media" initial={reduceMotion ? false : { opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.55 }}>
-    <div className="media-orbit" aria-hidden="true" />
-    <div className="preview-window">
-      <div className="preview-topbar"><span className="window-dots" aria-hidden="true"><i /><i /><i /></span><span>Workflow preview</span><span className="preview-label">Illustrative</span></div>
-      <div className="preview-content">
-        <div className="preview-sidebar" aria-hidden="true"><span className="sidebar-mark" /><span /><span /><span /></div>
-        <div className="preview-main">
-          <p className="preview-title">A clear path from idea to model</p>
-          <div className="preview-progress" aria-label="Illustrative workflow steps"><span>Describe</span><span>Collect</span><span>Train</span><span>Compare</span></div>
-          <div className="preview-lower">
-            <div className="preview-rows"><div><ImageIcon size={19} aria-hidden="true" /><span>Class descriptions</span></div><div><span className="fake-line" /><span className="fake-line short" /></div><div><span className="fake-line" /><span className="fake-line short" /></div></div>
-            <div className="preview-poster"><CirclePlay size={55} strokeWidth={1.5} aria-hidden="true" /><span>Demo video pending</span></div>
-          </div>
-        </div>
-      </div>
-      <div className="preview-controls">
-        <button type="button" onClick={() => setUnavailable(true)} aria-label="Play preview video"><Play size={17} fill="currentColor" aria-hidden="true" /> Play preview</button>
-        <span>Video will be added by the owner</span>
-      </div>
-    </div>
-    {unavailable && <div className="media-fallback" role="status">The video is not available yet. <Link href="/#demo">Explore the guest demo <ArrowRight size={15} aria-hidden="true" /></Link></div>}
-  </motion.div>;
+function embedUrl(url: string) {
+  try {
+    const parsed = new URL(url);
+    if (parsed.hostname.includes("youtu.be")) { const id = parsed.pathname.slice(1); return id ? `https://www.youtube.com/embed/${id}?autoplay=1&mute=1&loop=1&playlist=${id}&controls=0&rel=0` : ""; }
+    if (parsed.hostname.includes("youtube.com")) { const id = parsed.searchParams.get("v"); return id ? `https://www.youtube.com/embed/${id}?autoplay=1&mute=1&loop=1&playlist=${id}&controls=0&rel=0` : ""; }
+    if (parsed.hostname.includes("vimeo.com")) { const id = parsed.pathname.split("/").filter(Boolean).at(-1); return id ? `https://player.vimeo.com/video/${id}?autoplay=1&muted=1&loop=1&background=1` : ""; }
+  } catch { return ""; }
+  return "";
+}
+
+export function HeroMedia({ text }: { text: string }) {
+  const [charCount, setCharCount] = useState(0);
+  const iframeUrl = embedUrl(videoUrl);
+  const directVideo = videoUrl && !iframeUrl ? videoUrl : "";
+  useEffect(() => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) {
+      const reducedMotionTimer = setTimeout(() => setCharCount(text.length), 0);
+      return () => clearTimeout(reducedMotionTimer);
+    }
+    let count = 0; let deleting = false; let timer: ReturnType<typeof setTimeout>;
+    const tick = () => { if (!deleting && count < text.length) count += 1; else if (!deleting) deleting = true; else if (count > 0) count -= 1; else deleting = false; setCharCount(count); timer = setTimeout(tick, !deleting && count === text.length ? 1800 : deleting ? 95 : 145); };
+    timer = setTimeout(tick, 380);
+    return () => clearTimeout(timer);
+  }, [text]);
+  return <div className="hero-video-stage">
+    {iframeUrl ? <iframe className="hero-video" src={iframeUrl} title="Image AutoML product video" allow="autoplay; encrypted-media; picture-in-picture" /> : directVideo ? <video className="hero-video" autoPlay muted loop playsInline preload="metadata"><source src={directVideo} />Your browser does not support embedded video.</video> : <div className="hero-video-fallback" aria-hidden="true" />}
+    <div className="hero-video-shade" aria-hidden="true" />
+    <div className="hero-copy-overlay"><h1 aria-label={text}><span className="hero-typewriter-text">{text.slice(0, charCount)}</span><span className="hero-type-caret" aria-hidden="true">|</span></h1></div>
+  </div>;
 }
