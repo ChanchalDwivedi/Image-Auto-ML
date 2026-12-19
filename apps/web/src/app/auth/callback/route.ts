@@ -4,6 +4,7 @@ import { publicAuthConfig } from "@/lib/auth/config";
 import { callbackErrorPath, callbackKind } from "@/lib/auth/callback-kind";
 import { safeNextPath } from "@/lib/auth/redirect";
 import { createRecoveryCookie, recoveryCookieName, recoveryCookieOptions } from "@/lib/auth/recovery-cookie";
+import { createVerificationCookie, verificationCookieName, verificationCookieOptions } from "@/lib/auth/verification-cookie";
 
 export const runtime = "nodejs";
 
@@ -35,6 +36,8 @@ export async function GET(request: NextRequest) {
   const tokenHash = query.get("token_hash");
   const type = query.get("type");
   const emailConfirmation = kind === "email";
+  const existingUser = await auth.auth.getUser();
+  const existingUserId = !existingUser.error ? existingUser.data.user?.id : undefined;
   try {
     let error = true;
     // Only Supabase's recovery token-hash verification proves a recovery link.
@@ -51,10 +54,17 @@ export async function GET(request: NextRequest) {
     if (userError || !data.user) return redirect(errorPath);
     if (!data.user.email_confirmed_at) return redirect("/verify-email");
 
-    // Cross-browser email token hashes are deliberately not allowed to sign the
-    // recipient's browser in. This prevents a forwarded confirmation link from
-    // switching a visitor into the sender's account without an explicit login.
-    if (emailConfirmation) return redirect("/login?state=verified");
+    if (emailConfirmation) {
+      const marker = createVerificationCookie(data.user.id);
+      if (!marker) return redirect("/verify-email?state=unavailable");
+      // A confirmation link proves the email transition, but must not silently
+      // sign a different browser into the account. Preserve cookies only when a
+      // valid session already existed before this callback.
+      const response = redirect(`/verify-email?state=verified&next=${encodeURIComponent(destination)}`);
+      if (existingUserId === data.user.id) for (const cookie of pendingCookies) response.cookies.set(cookie.name, cookie.value, cookie.options);
+      response.cookies.set(verificationCookieName, marker, verificationCookieOptions(config.siteOrigin));
+      return response;
+    }
 
     const response = redirect(recovery ? "/reset-password" : destination);
     for (const cookie of pendingCookies) response.cookies.set(cookie.name, cookie.value, cookie.options);
