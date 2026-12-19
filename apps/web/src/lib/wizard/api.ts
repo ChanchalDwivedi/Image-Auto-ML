@@ -1,5 +1,5 @@
 import { dashboardRequest } from "@/lib/dashboard/client-api";
-import type { ArchitectureId, WizardClass, WizardInputs } from "./validation";
+import { toApiArchitectures, type ArchitectureApiId, type WizardClass, type WizardInputs } from "./validation";
 
 export type DraftResponse = {
   id: string;
@@ -7,7 +7,7 @@ export type DraftResponse = {
   status: "draft";
   revision: number;
   input_version: number;
-  architectures: ArchitectureId[];
+  architectures: ArchitectureApiId[];
   classes: Array<WizardClass & { id: string }>;
   analysis: AnalysisEnvelope | null;
 };
@@ -32,14 +32,14 @@ export type AnalysisEnvelope = {
     classes: Array<{
       class_index: number;
       normalized_label: string;
-      visual_criteria: string;
+      visual_criteria: string[];
       acquisition_difficulty: string;
       complexity: string;
       target_images_min: number;
       target_images_max: number;
     }>;
     issues: AnalysisIssue[];
-    recommendations: Array<{ architecture: ArchitectureId; reason: string }>;
+    recommendations: Array<{ architecture: ArchitectureApiId; reason: string }>;
   };
   confirmed_at: string | null;
 };
@@ -69,6 +69,7 @@ export function updateDraft(
     body: {
       expected_revision: revision,
       ...changes,
+      ...(changes.selected_architectures ? { selected_architectures: toApiArchitectures(changes.selected_architectures) } : {}),
     },
   });
 }

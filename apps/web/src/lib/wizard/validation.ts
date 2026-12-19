@@ -1,12 +1,13 @@
 export const ARCHITECTURES = [
-  { id: "resnet50", name: "ResNet50", tradeoff: "Established convolutional baseline with a larger model footprint." },
-  { id: "efficientnet_v2_s", name: "EfficientNetV2-S", tradeoff: "Balances model size and compute; training requirements still depend on the data." },
-  { id: "mobilenet_v3_large", name: "MobileNetV3-Large", tradeoff: "Designed for smaller devices and lower inference cost." },
-  { id: "convnext_tiny", name: "ConvNeXt-Tiny", tradeoff: "Modern convolutional design with a larger compute budget." },
-  { id: "vit_b_16", name: "ViT-B/16", tradeoff: "Transformer architecture that can need more data and compute." },
+  { id: "resnet50", api: "ResNet50", name: "ResNet50", tradeoff: "Established convolutional baseline with a larger model footprint.", illustration: "resnet50.svg" },
+  { id: "efficientnet_v2_s", api: "EfficientNetV2-S", name: "EfficientNetV2-S", tradeoff: "Balances model size and compute; training requirements still depend on the data.", illustration: "efficientnetv2-s.svg" },
+  { id: "mobilenet_v3_large", api: "MobileNetV3-Large", name: "MobileNetV3-Large", tradeoff: "Designed for smaller devices and lower inference cost.", illustration: "mobilenetv3-large.svg" },
+  { id: "convnext_tiny", api: "ConvNeXt-Tiny", name: "ConvNeXt-Tiny", tradeoff: "Modern convolutional design with a larger compute budget.", illustration: "convnext-tiny.svg" },
+  { id: "vit_b_16", api: "ViT-B/16", name: "ViT-B/16", tradeoff: "Transformer architecture that can need more data and compute.", illustration: "Advanced Visual Understanding.png" },
 ] as const;
 
 export type ArchitectureId = (typeof ARCHITECTURES)[number]["id"];
+export type ArchitectureApiId = (typeof ARCHITECTURES)[number]["api"];
 export type WizardClass = { name: string; description: string };
 export type WizardInputs = {
   name: string;
@@ -37,6 +38,20 @@ export function cleanInputs(value: WizardInputs): WizardInputs {
     })),
     selected_architectures: [...new Set(value.selected_architectures)],
   };
+}
+
+export function toApiArchitectures(ids: ArchitectureId[]): ArchitectureApiId[] {
+  return ids.flatMap((id) => {
+    const match = ARCHITECTURES.find((item) => item.id === id);
+    return match ? [match.api] : [];
+  });
+}
+
+export function fromApiArchitectures(values: string[] | null | undefined): ArchitectureId[] {
+  return (values ?? []).flatMap((value) => {
+    const match = ARCHITECTURES.find((item) => item.api === value);
+    return match ? [match.id] : [];
+  });
 }
 
 export function validateDetails(value: WizardInputs): FieldErrors {

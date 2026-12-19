@@ -19,7 +19,9 @@ class GeminiConfig:
 
     def __post_init__(self) -> None:
         # Test injection and future callers must obey the same fixed-host URL boundary.
-        if not re.fullmatch(r"[A-Za-z0-9_-]{1,512}", self.key) or not re.fullmatch(r"gemini-[a-z0-9.-]{1,64}", self.model):
+        # Gemini API keys may contain periods; reject control/whitespace and
+        # other header-unsafe characters while accepting the provider format.
+        if not re.fullmatch(r"[A-Za-z0-9_.-]{1,512}", self.key) or not re.fullmatch(r"gemini-[a-z0-9.-]{1,64}", self.model):
             raise AnalysisUnavailable("unconfigured")
 
     @classmethod

@@ -72,6 +72,23 @@ def test_rename_history_and_expiry_shapes(monkeypatch):
         app.dependency_overrides.clear()
 
 
+def test_delete_contract_forwards_revision_and_exact_name(monkeypatch):
+    seen = []
+    app.dependency_overrides[require_identity] = lambda: VerifiedIdentity(user_id=USER, email="test@example.org")
+    app.dependency_overrides[get_settings] = lambda: Settings()
+    try:
+        monkeypatch.setattr("app.api.v1.lifecycle.read_own_project", lambda _s, uid, pid: {"name": "Owned project"})
+        monkeypatch.setattr("app.api.v1.lifecycle.request_deletion", lambda _s, uid, pid, revision: seen.append((uid, pid, revision)) or {"project_id": pid, "state": "cleanup_pending"})
+        response = TestClient(app).delete(
+            f"/api/v1/projects/{PROJECT}?expected_revision=7",
+            headers={"X-Confirm-Project-Name": "Owned project"},
+        )
+        assert response.status_code == 202
+        assert seen == [(USER, PROJECT, 7)]
+    finally:
+        app.dependency_overrides.clear()
+
+
 def uuid_other() -> UUID:
     return UUID("cccccccc-cccc-4ccc-8ccc-cccccccccccc")
 

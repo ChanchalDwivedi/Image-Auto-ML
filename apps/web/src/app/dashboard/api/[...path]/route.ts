@@ -53,6 +53,7 @@ function allowedPath(parts: string[], method: string): string | null {
   const processingMutation = parts.length >= 4 && parts[0] === "v1" && parts[1] === "projects" && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "processing" && (parts.length === 4 || (parts.length === 5 && ["cancel", "retry"].includes(parts[4])));
   if (method === "POST" && processingMutation) return `/api/${path}`;
   if (method === "PATCH" && /^v1\/projects\/[0-9a-fA-F-]{36}$/.test(path)) return `/api/${path}`;
+  if (method === "PATCH" && /^v1\/projects\/[0-9a-fA-F-]{36}\/rename$/.test(path)) return `/api/${path}`;
   if (method === "POST" && /^v1\/projects\/[0-9a-fA-F-]{36}\/(analyze|analysis\/confirm|train)$/.test(path)) return `/api/${path}`;
   if (method === "PATCH" && path === "v1/profile") return `/api/${path}`;
   if (method === "PATCH" && path === "v1/preferences") return `/api/${path}`;

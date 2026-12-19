@@ -7,14 +7,29 @@ export class DashboardApiError extends Error {
   }
 }
 
-export async function dashboardRequest<T>(path: string, options: { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+export async function dashboardRequest<T>(path: string, options: { method?: "GET" | "POST" | "PUT" | "PATCH" | "DELETE"; body?: unknown; signal?: AbortSignal; headers?: Record<string, string> } = {}): Promise<T> {
   const response = await fetch(`/dashboard/api/v1/${path}`, {
     method: options.method ?? "GET", body: options.body === undefined ? undefined : JSON.stringify(options.body),
-    headers: options.body === undefined ? undefined : { "Content-Type": "application/json" },
+    headers: options.body === undefined ? options.headers : { "Content-Type": "application/json", ...options.headers },
     credentials: "same-origin", cache: "no-store", signal: options.signal,
   });
   if (!response.ok) throw new DashboardApiError(response.status);
   return await response.json() as T;
+}
+
+export type RenameProjectResponse = { id: string; name: string; revision: number };
+
+export function renameProject(id: string, revision: number, name: string): Promise<RenameProjectResponse> {
+  return dashboardRequest<RenameProjectResponse>(`projects/${encodeURIComponent(id)}/rename`, {
+    method: "PATCH", body: { expected_revision: revision, name },
+  });
+}
+
+export function deleteProject(id: string, revision: number, name: string): Promise<{ project_id: string; state: string }> {
+  return dashboardRequest<{ project_id: string; state: string }>(
+    `projects/${encodeURIComponent(id)}?expected_revision=${encodeURIComponent(revision)}`,
+    { method: "DELETE", body: {}, headers: { "X-Confirm-Project-Name": name } },
+  );
 }
 
 export function displayDate(value: string): string {

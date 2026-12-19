@@ -56,6 +56,13 @@ class ClassAnalysis(BaseModel):
     def valid_targets(self) -> "ClassAnalysis":
         if self.target_images_max < self.target_images_min:
             raise ValueError("Image target range is reversed")
+        target_range = {
+            "simple": (100, 150),
+            "moderate": (150, 250),
+            "visually_similar": (250, 500),
+        }[self.complexity]
+        if (self.target_images_min, self.target_images_max) != target_range:
+            raise ValueError("Image targets do not match the difficulty policy")
         for value in [*self.visual_criteria, *self.search_queries, *self.negative_queries]:
             if not 2 <= len(value.strip()) <= 160:
                 raise ValueError("Analysis term length is invalid")
