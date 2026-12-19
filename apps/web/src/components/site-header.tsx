@@ -6,13 +6,11 @@ import { Menu, X } from "lucide-react";
 import { homeSections } from "@/lib/site-data";
 import { Button } from "@/components/ui/button";
 import { ThemeSelect } from "@/components/theme-select";
-import Image from "next/image";
+import { BrandLogo } from "@/components/brand-logo";
 
 export function SiteHeader() {
   const [menuOpen, setMenuOpen] = useState(false);
-  const navigationSections = homeSections.filter(
-    (item) => item.label !== "How It Works" && item.label !== "Architectures",
-  );
+  const navigationSections = homeSections;
 
   function closeMenu() {
     setMenuOpen(false);
@@ -22,9 +20,8 @@ export function SiteHeader() {
     <>
       <header className="site-header">
         <div className="container header-inner">
-          <Link className="brand" href="/#home" onClick={closeMenu} aria-label="Image AutoML home">
-            <span className="brand-mark"><Image src="/brand/standalone-symbol.svg" alt="" width={24} height={24} /></span>
-            <span>Image AutoML</span>
+          <Link className="brand" href="/#home" onClick={closeMenu} aria-label="CLASVIORA AI home">
+            <BrandLogo />
           </Link>
           <nav className="desktop-nav" aria-label="Primary navigation">
             {navigationSections.map((item) => <Link key={item.href} href={item.href}>{item.label}</Link>)}
@@ -33,6 +30,7 @@ export function SiteHeader() {
           <div className="header-actions">
             <ThemeSelect />
             <Button className="login-control" variant="outline" size="small" asChild><Link href="/login">Login</Link></Button>
+            <Button className="get-started-control" size="small" asChild><Link href="/register">Get Started</Link></Button>
             <button className="menu-toggle" type="button" aria-label={menuOpen ? "Close menu" : "Open menu"} aria-expanded={menuOpen} aria-controls="mobile-navigation" onClick={() => setMenuOpen(!menuOpen)}>
               {menuOpen ? <X size={21} aria-hidden="true" /> : <Menu size={21} aria-hidden="true" />}
             </button>
@@ -42,6 +40,7 @@ export function SiteHeader() {
           {navigationSections.map((item) => <Link key={item.href} href={item.href} onClick={closeMenu}>{item.label}</Link>)}
           <Link href="/dashboard" onClick={closeMenu}>Projects</Link>
           <Link href="/login" onClick={closeMenu}>Login</Link>
+          <Link href="/register" onClick={closeMenu}>Get Started</Link>
         </nav>}
       </header>
     </>

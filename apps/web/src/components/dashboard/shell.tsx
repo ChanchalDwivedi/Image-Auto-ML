@@ -11,6 +11,7 @@ import { browserAuth, clearPrivateBrowserCaches } from "@/lib/auth/browser";
 import { dashboardRequest } from "@/lib/dashboard/client-api";
 import type { Preferences, Profile } from "@/lib/dashboard/types";
 import { NotificationBell } from "@/components/dashboard/notification-bell";
+import { BrandLogo } from "@/components/brand-logo";
 
 type ShellProps = { userId: string; email: string; initialProfile: Profile | null; children: React.ReactNode };
 
@@ -151,7 +152,7 @@ function DashboardChrome({ userId, email, initialProfile, children }: ShellProps
   return <div className={`app-layout${collapsed ? " app-layout-collapsed" : ""}`}>
     {drawer && <button type="button" className="app-drawer-backdrop" aria-label="Close navigation" onClick={() => setDrawer(false)} />}
     <aside ref={sidebarRef} className={`app-sidebar${drawer ? " app-sidebar-open" : ""}`} aria-label="Application sidebar" aria-modal={drawer ? "true" : undefined} role={drawer ? "dialog" : undefined}>
-      <div className="app-sidebar-brand"><Link href="/dashboard" onClick={() => setDrawer(false)}>Image AutoML</Link>
+      <div className="app-sidebar-brand"><Link href="/dashboard" onClick={() => setDrawer(false)} aria-label="CLASVIORA AI dashboard"><BrandLogo collapsed={collapsed} /></Link>
         <button ref={closeRef} type="button" className="app-mobile-close" onClick={() => setDrawer(false)} aria-label="Close navigation"><X size={20} /></button></div>
       <nav aria-label="Application navigation">{nav.map(({ href, label, icon: Icon }) => {
         const active = href === "/dashboard" ? path === href :

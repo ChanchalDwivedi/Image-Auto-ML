@@ -1,4 +1,4 @@
-# Image AutoML
+# CLASVIORA AI
 
 An AI-powered, no-code image classification platform. The frozen planning baseline is [Master Project Blueprint 2.1](Project%20summary.pdf), dated 13 December 2026. The public Next.js website is in development; the training platform is not implemented or deployed.
 
@@ -25,7 +25,9 @@ npm run start --workspace apps/web --script-shell=powershell
 npm run test:e2e --script-shell=powershell
 ```
 
-The browser test uses installed Chrome and saves ignored screenshots under `apps/web/test-results/`. The guest demo is browser-only and does not train or save a model. Account code is present but requires owner Supabase configuration and live-flow verification. The PWA currently provides a public-route offline shell and an authenticated in-app notifications inbox. Push/email delivery and automatic event generation remain unavailable. Contact delivery, video, chatbot, and the ML backend remain future work. The VIORA companion is integrated as a local UI feature, with advanced roaming and tips pending. Legal pages are drafts for owner review.
+The browser test uses installed Chrome and saves ignored screenshots under `apps/web/test-results/`. The guest demo is browser-only and does not train or save a model. Account code is present but requires owner Supabase configuration and live-flow verification. The PWA currently provides a public-route offline shell and an authenticated in-app notifications inbox. Push/email delivery and automatic event generation remain unavailable. Contact uses direct `mailto:`/`tel:` links; the video frame remains reserved until a source is supplied; chatbot and ML backend connectivity remain future work. The VIORA companion is integrated as a local UI feature. Legal pages are implementation drafts for owner review.
+
+The current public-site scope supersedes the earlier guest-demo note above: the public site now retains only two independently configured video-only sections, both black until the owner supplies sources. No interactive or simulated public demonstration remains.
 
 ## Authentication setup and limits
 

@@ -773,3 +773,74 @@ Findings and decisions:
 - Skill instructions do not override `AGENTS.md`, owner approvals, or the parent sandbox.
 
 Module 02 changed files: `docs/skill_registry.md`, `README.md`, and this record. No agents, application files, credentials, migrations, or dependencies were changed.
+
+## 19 December 2026: Module 03 public website completion
+
+Scope: approved Module 03 public website, branding, asset integration and verification. Backend, database, credentials, migrations, deployment and paid services were not changed.
+
+| Check/command | Observed result |
+| --- | --- |
+| Recursive inspection of `Logo/` and `Illustration/` | Source assets preserved. Inventory and placement mapping recorded in `docs/module-03-assets.md`. Missing horizontal logo, social preview and notification-specific assets recorded as unresolved gaps. |
+| `npx eslint .` in `apps/web` | Exit 0; no errors or warnings. |
+| `npx tsc --noEmit --pretty false` in `apps/web` | Exit 0. |
+| `node --experimental-strip-types --test tests/validation.test.mjs tests/auth.validation.test.mjs tests/recovery-cookie.test.mjs tests/dashboard.client.test.mjs` | Exit 0; 13 passed, 0 failed. |
+| `npx next build` in `apps/web` | Exit 0; production build generated public routes, `/robots.txt`, `/sitemap.xml` and no `/about` route. |
+| Browser/IAB homepage smoke test at `http://127.0.0.1:3000/` | CLASVIORA branding, exact six features, five workflow steps, five architecture cards, ten FAQ items, reserved video frame, footer destinations and icon-only chat launcher were visible in the accessibility tree. |
+| Browser/IAB interaction checks | FAQ opened one item; chat launcher opened its panel; contact page exposed exact `mailto:` and `tel:` destinations; `/about` showed the not-found page. |
+| Browser/IAB responsive check at 320px | Initial overflow from header controls and VIORA canvas was fixed; final `document.documentElement.scrollWidth === clientWidth` check passed. |
+
+### Module 03 status
+
+Implemented: public content/branding refresh, supported architecture mapping, legal draft expansion, contact cards, route cleanup, system theme option, responsive overflow fixes, icon-only assistant launcher, sitemap/robots metadata and asset documentation.
+
+Not verified: production HTTPS/domain, live authentication, backend training, provider acquisition, email delivery, real chatbot responses, production cookie consent requirements, legal review, deployment and real model metrics. Owner input remains required for the legal identity/jurisdiction, grievance contact, canonical production domain, social preview asset, later video source and an approved/licensed Space Grotesk font for PNG lockups.
+
+## 19 December 2026: Module 03 horizontal logo asset completion
+
+Scope: owner-authorized composition and integration of four horizontal CLASVIORA AI SVG lockups. Original logo assets, unrelated website functionality, backend, database and deployment were not changed.
+
+| Check/command | Observed result |
+| --- | --- |
+| Local font availability inspection | No Space Grotesk files or matching Windows font registry entries found. No substitute font was used. |
+| Derived transparent symbol generation | Two transparent symbol intermediates created from approved source PNGs; original `Logo/` files preserved. Corner alpha is 0 and alpha range is 0–255. |
+| SVG asset inspection | Four SVG masters created with transparent root canvases, explicit Space Grotesk 700/500 declarations, exact brand name and tagline. |
+| `npx eslint .` in `apps/web` | Exit 0. |
+| `npx tsc --noEmit --pretty false` in `apps/web` | Exit 0. |
+| Browser/IAB theme verification | Light theme displays horizontal-light; dark theme displays horizontal-dark. Footer theme-specific tagline asset loads when scrolled into view. |
+| Browser/IAB responsive verification | At the 320px viewport, header logo width was reduced to the responsive lockup size; final document width check passed with no horizontal overflow. |
+| Browser/IAB integration inspection | Header uses no-tagline lockup, footer uses tagline lockup, dashboard sidebar uses horizontal lockup when expanded and standalone symbol when collapsed. |
+| Direct SVG render inspection | All four masters rendered with the symbol, full `CLASVIORA AI` spelling and exact tagline where applicable; explicit text fitting prevented fallback-font clipping. |
+
+PNG lockups were intentionally not generated because Space Grotesk is unavailable and unverified locally. A verified font file or approved font-loading/licensing decision is required before PNG rasterization.
+## Module 03 final completion review — 19 December 2026
+
+This final review preserved the frozen Master Project Blueprint 2.1 and recorded the owner-authorized amendment: all interactive/simulated public demonstrations are removed and replaced by exactly two independent video-only sections.
+
+### Corrections and verification
+
+- Replaced the former `guest-demo.tsx` with `demo-video-section.tsx`; hero and demonstration sources are independently configured by `NEXT_PUBLIC_HERO_VIDEO_URL` and `NEXT_PUBLIC_DEMO_VIDEO_URL`. With both unset, each frame is pure black, contains no text or fake controls, and makes no media request. `Watch Demo` remains an anchor to `#demo`.
+- Removed exclusively related `contact-form.tsx`, `lib/validation.ts`, `tests/validation.test.mjs`, and stale demo/Showcase CSS. Authenticated project/training logic was not removed.
+- Confirmed `/about` and `/showcase` are not in the route manifest, sitemap, service-worker routes, navigation or footer; both return 404 in browser E2E. No `.showcase-*` selectors remain.
+- Confirmed the four horizontal SVG masters, theme-aware header/sidebar/footer placement, collapsed standalone symbol, exact spelling/tagline, transparent root canvases, and all five architecture illustration mappings. PNG horizontal lockups remain blocked because Space Grotesk is not installed or supplied with a verified local license/font file.
+- Confirmed header links, theme persistence, direct contact `mailto:`/`tel` links, black video sections, skip link, mobile menu, reduced motion, 320/375/390/768/1024/1440 overflow checks and current production routes.
+
+### Exact commands and observed results
+
+| Command | Result |
+| --- | --- |
+| `npx eslint . --no-color` from `apps/web` | Exit 0; no diagnostics. |
+| `npx tsc --noEmit --pretty false` from `apps/web` | Exit 0. |
+| `node --experimental-strip-types --test tests/auth.validation.test.mjs tests/recovery-cookie.test.mjs tests/dashboard.client.test.mjs` | Exit 0; 8 passed, 0 failed. Removed guest-demo validation tests were not rerun. |
+| `node --test tests/browser.test.mjs` against the development server | Exit 0; 4 passed, 0 failed. |
+| `npx next build` from `apps/web` | Exit 0; production build completed and route manifest contained no `/about` or `/showcase`. |
+| `npx next start -p 3100` plus `E2E_BASE_URL=http://127.0.0.1:3100 node --test tests/browser.test.mjs` | Exit 0; 4 production-mode public browser smoke tests passed. Server was stopped afterward. |
+
+The full `test:e2e` wrapper including authenticated browser tests was not executed because this review was limited to public Module 03 behavior; live authenticated verification remains a Module 04 dependency. No package installation, commit, push or deployment occurred.
+
+### Outstanding requirements
+
+Mandatory before launch: owner-supplied hero and demonstration video sources; approved/licensed Space Grotesk asset if PNG horizontal lockups are required; final legal review and the missing registered legal identity, entity type/registration number, registered address, governing-law jurisdiction/venue, privacy/data-protection and grievance contact, and final legal approval; production domain/HTTPS/deployment configuration; live authenticated and cross-user verification.
+
+Optional: social preview image, dedicated hero/AI-assistance illustrations and notification-specific icon.
+
+Intentionally deferred: real dataset collection, training/evaluation/inference, live email delivery, full chatbot backend, advanced VIORA functionality and deployment-specific SEO/security values. Module 04 was not started.

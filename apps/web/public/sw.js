@@ -1,6 +1,6 @@
 const CACHE = "image-automl-shell-v2";
 const SHELL = ["/", "/offline"];
-const PUBLIC_PAGES = new Set(["/", "/about", "/contact", "/docs", "/privacy", "/terms", "/cookies", "/offline"]);
+const PUBLIC_PAGES = new Set(["/", "/contact", "/docs", "/privacy", "/terms", "/cookies", "/offline"]);
 
 self.addEventListener("install", (event) => {
   event.waitUntil(caches.open(CACHE).then((cache) => cache.addAll(SHELL)).then(() => self.skipWaiting()));
