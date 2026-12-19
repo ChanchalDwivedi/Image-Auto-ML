@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/auth.validation.test.mjs tests/recovery-cookie.test.mjs tests/verification-cookie.test.mjs tests/dashboard.client.test.mjs",
+    "test": "node --experimental-strip-types --test tests/auth.validation.test.mjs tests/recovery-cookie.test.mjs tests/verification-cookie.test.mjs tests/dashboard.client.test.mjs tests/wizard.validation.test.mjs",
     "test:e2e": "node --test tests/browser.test.mjs tests/auth.browser.test.mjs"
   },
   "dependencies": {

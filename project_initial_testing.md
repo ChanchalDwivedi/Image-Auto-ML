@@ -1029,6 +1029,75 @@ Fresh hosted metadata verified 18 RLS-enabled application tables, 66 policies ac
 
 The skips do not block local authentication baseline completion, but controlled two-user/RLS integration remains a Module 04 launch dependency. Fresh authentication Playwright tests passed 3/3. Fresh API checks returned `/health` 200, `/api/v1/profile` 401, and `/api/v1/projects` 401.
 
+## Module 06 Gemini configuration and connectivity verification — 21 December 2026
+
+The ignored `apps/api/.env` was inspected without printing secret values. `GEMINI_API_KEY` is present and non-empty, `GEMINI_FREE_TIER_CONFIRMED=true`, and the file is excluded by `.gitignore`. `GEMINI_MODEL` was absent and was set to `gemini-3.5-flash-lite` after checking current official Google documentation. Safe placeholders for all three variables were added to `apps/api/.env.example`.
+
+Google's official model page identifies `gemini-3.5-flash-lite` as stable, fast and cost-effective, with multimodal inputs, structured-output support and free-of-charge input/output on the Free Tier. The structured-output documentation confirms JSON Schema support. No paid fallback or billing activation was used.
+
+The existing adapter initially rejected the configured key because its safe-character regex excluded the provider's valid period character. The allowlist was corrected to accept periods while continuing to reject header-unsafe characters. The key remains backend-only; repository search found no frontend use, logging or API response exposure.
+
+Exactly one live, no-retry Gemini request was made using the existing adapter payload boundary and a synthetic Cat/Dog example. Result: HTTP 200, model `gemini-3.5-flash-lite`, duration 2.834 seconds, `finishReason=STOP`, server-side `AnalysisResult` validation passed with 2 classes and 2 recommendations. Provider usage metadata reported 214 prompt tokens, 482 candidate tokens and 696 total tokens. The response was not persisted to Supabase or any project record.
+
+Fresh focused regression command:
+
+`apps/api/.venv/Scripts/python.exe -m pytest -q tests/test_ai_analysis.py tests/test_wizard_schemas.py tests/test_ml_registry.py` — exit 0, 17 passed, 1 existing pytest cache-permission warning. No additional live provider request was made.
+
+## Module 06 intelligent project creation wizard — 21 December 2026
+
+Implemented the existing `/dashboard/projects/new` placeholder as a four-step authenticated wizard: Define Your Project, Intelligent Analysis, Choose Architectures, and Review & Start Processing. Drafts are created and updated server-side with revision checks; the draft ID is retained only as a non-sensitive session recovery pointer and URL query parameter. Refresh recovery reloads the owner-scoped draft, classes, analysis and architecture selections. No browser cache stores class content or provider output.
+
+The final validation contract is 3–80 characters for project names, 2–5 classes, existing 2–100 character class-name constraints, and 20–500 characters for class descriptions. Inputs are normalized, class names are case-insensitive unique, and the API remains authoritative. Frontend architecture IDs map explicitly to the canonical database/API values: `resnet50` → `ResNet50`, `efficientnet_v2_s` → `EfficientNetV2-S`, `mobilenet_v3_large` → `MobileNetV3-Large`, `convnext_tiny` → `ConvNeXt-Tiny`, and `vit_b_16` → `ViT-B/16`.
+
+Analysis uses the existing Gemini endpoint, fingerprint cache, input-version binding, per-user/project cooldown, bounded adapter retries and safe provider errors. The UI separates blocking issues from advisory warnings, requires explicit confirmation, invalidates stale analysis after class/name edits, and renders provider text as text only. Target policy is deterministic: `simple` 100–150 images/class, `moderate` 150–250, and `visually_similar` 250–500; targets are estimates and no images are collected in this module.
+
+Architecture selection uses the five approved registry entries, preserves Gemini recommendation explanations without restricting user choice, and persists canonical selections with the draft revision. Review shows the current classes, confirmed analysis summary, estimates and selected architectures. Submission uses the existing idempotency-key processing contract; the backend rechecks ownership, draft eligibility, current fingerprint/input version, confirmed non-blocking analysis and at least one architecture before admission. The worker remains unavailable until Module 07 is configured, so the UI reports that state truthfully and preserves the draft without creating a fake job.
+
+Focused checks after implementation:
+
+- `npm run typecheck --workspace apps/web --script-shell=powershell`: passed.
+- `npm run lint --workspace apps/web --script-shell=powershell`: passed after removing unused imports/state; no warning remains in the wizard files.
+- `npm run test --workspace apps/web --script-shell=powershell`: 14 passed, including the new wizard normalization, duplicate detection and architecture mapping tests.
+- `npm run build --workspace apps/web --script-shell=powershell`: passed; `/dashboard/projects/new` compiled as a dynamic route.
+- `apps/api/.venv/Scripts/python.exe -m pytest -q apps/api/tests/test_wizard_schemas.py apps/api/tests/test_ai_analysis.py`: 15 passed, 1 existing pytest cache-permission warning.
+
+No additional live Gemini request, hosted mutation, package installation, worker implementation, image collection or training was performed. Responsive CSS covers 320–1440px layouts, keyboard-native buttons/inputs/checkboxes, visible focus styles from the dashboard system, and reduced-motion behavior. Browser E2E and hosted authenticated wizard execution remain deferred until owner-provided authenticated browser infrastructure and the Module 07 worker are available.
+
+## Module 05 dashboard completion and corrections — 21 December 2026
+
+The dashboard foundation was corrected without implementing the Module 06 project wizard or later ML/worker modules. Rename now uses the dedicated `PATCH /api/v1/projects/{id}/rename` contract with `name` and `expected_revision`. Deletion now sends the required `expected_revision` query parameter and exact `X-Confirm-Project-Name` header. Successful mutations invalidate the project, project-list and summary queries; stale revisions, ownership failures and active-job protections remain server-enforced. The pending project-creation page remains unchanged and truthful.
+
+Model-detail tabs now expose valid tab/list/tab-panel relationships, selected and focus state, arrow-key navigation, Home/End navigation and visible focus. The project deletion alert dialog now has labelled description, initial focus, Tab trapping, safe Escape cancellation and focus restoration. Existing reduced-motion, mobile drawer, theme and VIORA event behavior were preserved.
+
+Fresh checks:
+
+- `npm run test --script-shell=powershell`: exit 0, 11 frontend tests passed, including lifecycle endpoint/header regression coverage.
+- `npm run lint --script-shell=powershell`: exit 0, no warnings or errors.
+- `npm run typecheck --script-shell=powershell`: exit 0.
+- `npm run build --script-shell=powershell`: exit 0, production build completed.
+- `apps/api/.venv/Scripts/python.exe -m pytest -q tests/test_lifecycle.py tests/test_dashboard_contract.py tests/test_profile.py tests/test_auth.py`: 13 passed, 1 disposable-Postgres test skipped because `TEST_DATABASE_URL` was not set, with two existing warnings.
+- `npm run test:e2e --script-shell=powershell`: exit 0, 7 production-browser tests passed. These verify public/auth routes, protected-dashboard redirect, safe callback redirect, mobile overflow, keyboard focus and reduced motion; no hosted authenticated dashboard session was created.
+
+Historical disposable-Postgres dashboard, profile and lifecycle checks remain evidence for local RLS/ownership behavior. Hosted two-user isolation, real project deletion, storage cleanup, worker processing, exports, reports, external notifications and authenticated dashboard browser flows remain unverified or deferred. The current approved theme UI remains Light/Dark; legacy or server `system` values normalize to Light.
+
+Modified for this correction: `apps/web/src/lib/dashboard/client-api.ts`, `apps/web/src/app/dashboard/api/[...path]/route.ts`, `apps/web/src/components/dashboard/lifecycle-actions.tsx`, `apps/web/src/components/dashboard/model-detail/model-detail-panel.tsx`, `apps/web/src/app/dashboard/dashboard.css`, `apps/web/src/app/dashboard/projects/[id]/page.tsx`, `apps/web/src/lib/dashboard/types.ts`, `apps/web/tests/dashboard.client.test.mjs`, `apps/api/tests/test_lifecycle.py`, `README.md`, and this record.
+
 ### Provisioning documentation and remaining blockers
 
 Provisioning instructions were updated in `README.md`, `docs/auth_contract.md`, and `apps/api/.env.example` to require both existing `WITH SET TRUE` grants without `ADMIN OPTION`. No migration is required for this membership-only correction. Remaining blockers are controlled two-user hosted isolation, live email/SMTP verification, and the broader owner-approved authentication launch checks. Database security approval is recommended for the corrected role-switch baseline, with the `NOINHERIT` hardening option and two-user isolation tracked separately.
+
+## Module 07A approved dataset and ML dependencies — 21 December 2026
+
+The verified Docker Desktop/WSL 2 infrastructure uses the relocated Docker data directory `D:\DockerData\DockerDesktopWSL`, 4 GB WSL memory, 4 processors and 2 GB swap. The existing project environment remains Python 3.12.14 with CPU-only `torch==2.9.1`, `torchvision==0.24.1` and `numpy==2.5.5`. No Docker image, container, hosted resource or model weight was used.
+
+Before installation, `apps/api/.venv/Scripts/python.exe -m pip freeze` was captured at `D:\DockerData\clasviora-module07a-before-freeze.txt`. The configured package source was the default PyPI index used by pip; official PyPI metadata verified the selected projects and Python 3.12 classifiers where published. The pinned resolver dry run preserved Torch, Torchvision and NumPy and proposed no core-package replacement. PyPI package references: [opencv-python-headless](https://pypi.org/project/opencv-python-headless/), [ImageHash](https://pypi.org/project/ImageHash/), [pandas](https://pypi.org/project/pandas/), [open_clip_torch](https://pypi.org/project/open-clip-torch/), and [scikit-learn](https://pypi.org/project/scikit-learn/).
+
+Owner-approved installation command, executed only in `apps/api/.venv` with the pip cache on D:, completed successfully:
+
+`python -m pip install --upgrade-strategy only-if-needed opencv-python-headless==5.1.0.95 ImageHash==5.0.3 pandas==3.1.2 open_clip_torch==4.3.0 scikit-learn==1.10.0`
+
+Installed direct dependencies: `opencv-python-headless==5.1.0.95`, `ImageHash==5.0.3`, `pandas==3.1.2`, `open_clip_torch==4.3.0`, and `scikit-learn==1.10.0`. Necessary transitive packages included `scipy==1.18.1`, `PyWavelets==1.10.0`, `timm==1.0.32`, `huggingface-hub==2.8.0`, `safetensors==0.8.0`, `tiktoken==0.14.0`, `PyYAML==6.0.5`, `joblib==1.6.0`, `threadpoolctl==3.8.0`, `narwhals==2.31.0`, `regex==2026.12.19`, `ftfy==6.3.1`, `httpx2==2.18.1`, `httpcore2==2.18.1`, `hf-xet==1.8.2`, `truststore==0.10.5`, `requests==2.34.2`, `urllib3==2.8.1`, `cloudpickle==3.1.3`, `tqdm==4.70.2`, and related already-satisfied dependencies. No CUDA package was installed and no duplicate OpenCV distribution was present.
+
+`pip check` passed. Synthetic smoke tests passed for OpenCV image conversion, Pillow/OpenCV interoperability, ImageHash perceptual hashing, Pandas statistics, scikit-learn splitting/accuracy, OpenCLIP `ViT-B-32` configuration discovery, FastAPI, Celery and Redis imports. Torch remained `2.9.1+cpu`, Torchvision remained `0.24.1+cpu`, NumPy remained `2.5.5`, and CUDA remained unavailable. OpenCLIP was imported without initializing a model or downloading pretrained weights. The D: pip cache contains approximately 0.12 GB; the installed footprint of the five direct packages and their newly installed transitive packages is approximately 428.1 MB by package RECORD-file summation.
+
+The dependency declarations were updated in `apps/api/pyproject.toml` under the existing `ml` optional extra. Linux worker installation remains to be verified separately; Windows wheel success does not establish Linux container compatibility. Dataset/provider requests, model weights, training, Valkey and worker execution remain intentionally deferred.

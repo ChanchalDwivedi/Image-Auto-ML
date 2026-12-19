@@ -1,7 +1,7 @@
 export type ProjectStatus = "draft" | "queued" | "processing" | "completed" | "partially_completed" | "failed" | "cancelled";
 export type Project = { id: string; name: string; status: ProjectStatus; created_at: string; updated_at: string;
   class_count: number; architectures: string[] | null; completed_models: number | null; progress_percent: number | null };
-export type ProjectDetail = Project & { classes: { id: string; name: string; description: string }[] };
+export type ProjectDetail = Project & { classes: { id: string; name: string; description: string }[]; revision: number; input_version?: number };
 export type ProjectList = { items: Project[]; total: number; page: number; page_size: number };
 export type Summary = { project_count: number; processing_count: number; completed_count: number;
   model_count: number | null; recent_projects: Project[] };

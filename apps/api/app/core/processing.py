@@ -17,6 +17,7 @@ from sqlalchemy import text
 
 from app.core.config import Settings
 from app.core.database import user_connection
+from app.core.wizard_data import _fingerprint, _inputs, _classes
 
 
 def _job(connection, user_id: UUID, project_id: UUID) -> dict[str, Any]:
@@ -39,12 +40,31 @@ def _job(connection, user_id: UUID, project_id: UUID) -> dict[str, Any]:
 def create_or_get_job(settings: Settings, user_id: UUID, project_id: UUID, idempotency_key: str) -> dict[str, Any]:
     with user_connection(settings, user_id, write=True) as connection:
         project = connection.execute(text("""
-            SELECT id, status FROM public.projects
+            SELECT id, name, status, revision, input_version, selected_architectures FROM public.projects
             WHERE id = :project_id AND owner_id = :user_id AND status IN ('draft', 'failed', 'cancelled')
             FOR UPDATE
         """), {"project_id": project_id, "user_id": user_id}).mappings().one_or_none()
         if project is None:
             raise HTTPException(status_code=404, detail="Project not found")
+        classes = _inputs(_classes(connection, project_id))
+        if not project["selected_architectures"]:
+            raise HTTPException(status_code=409, detail="Select at least one architecture before processing")
+        analysis = connection.execute(text("""
+            SELECT fingerprint, input_version, confirmed_at, result
+            FROM public.project_analyses
+            WHERE project_id = :project_id AND input_version = :input_version
+              AND confirmed_at IS NOT NULL
+        """), {"project_id": project_id, "input_version": project["input_version"]}).mappings().one_or_none()
+        if analysis is None or analysis["fingerprint"] != _fingerprint(project["name"], classes):
+            raise HTTPException(status_code=409, detail="Confirm the current analysis before processing")
+        # The provider result is untrusted JSON. Re-validate it at the submission boundary.
+        from app.schemas.analysis import AnalysisResult
+        try:
+            result = AnalysisResult.model_validate(analysis["result"])
+        except Exception:
+            raise HTTPException(status_code=409, detail="Current analysis is invalid. Run analysis again") from None
+        if result.feasibility == "red" or any(issue.severity == "blocking" for issue in result.issues):
+            raise HTTPException(status_code=409, detail="Resolve blocking analysis issues before processing")
         existing = connection.execute(text("""
             SELECT id, project_id, status, stage, completed_count, total_count, activity,
                    CASE WHEN started_at IS NULL THEN NULL ELSE EXTRACT(EPOCH FROM (COALESCE(finished_at, now()) - started_at))::int END AS elapsed_seconds,

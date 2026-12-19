@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { dashboardRequest, DashboardApiError, displayStatus } from "../src/lib/dashboard/client-api.ts";
+import { dashboardRequest, DashboardApiError, deleteProject, displayStatus, renameProject } from "../src/lib/dashboard/client-api.ts";
 
 test("dashboard requests use only same-origin proxy with private response caching disabled", async () => {
   const previous = globalThis.fetch;
@@ -25,5 +25,23 @@ test("dashboard proxy failures become safe user messages", async () => {
     await assert.rejects(dashboardRequest("profile"), (error) => error instanceof DashboardApiError &&
       error.status === 503 && !error.message.includes("private upstream"));
     assert.equal(displayStatus("partially_completed"), "Partially Completed");
+  } finally { globalThis.fetch = previous; }
+});
+
+test("project lifecycle helpers use the dedicated rename and deletion contracts", async () => {
+  const previous = globalThis.fetch;
+  const seen = [];
+  globalThis.fetch = async (url, options) => {
+    seen.push({ url, options });
+    return new Response(JSON.stringify({ id: "project", name: "Renamed", revision: 4, state: "cleanup_pending", project_id: "project" }), { status: 200 });
+  };
+  try {
+    await renameProject("project-id", 3, "Renamed");
+    await deleteProject("project-id", 4, "Renamed");
+    assert.equal(seen[0].url, "/dashboard/api/v1/projects/project-id/rename");
+    assert.deepEqual(JSON.parse(seen[0].options.body), { expected_revision: 3, name: "Renamed" });
+    assert.equal(seen[1].url, "/dashboard/api/v1/projects/project-id?expected_revision=4");
+    assert.equal(seen[1].options.headers["X-Confirm-Project-Name"], "Renamed");
+    assert.deepEqual(JSON.parse(seen[1].options.body), {});
   } finally { globalThis.fetch = previous; }
 });

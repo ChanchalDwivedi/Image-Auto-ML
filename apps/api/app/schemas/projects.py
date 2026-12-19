@@ -45,7 +45,7 @@ class DraftClassInput(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     name: str = Field(min_length=2, max_length=100)
-    description: str = Field(min_length=20, max_length=1000)
+    description: str = Field(min_length=20, max_length=500)
 
     @field_validator("name")
     @classmethod
@@ -67,15 +67,15 @@ class DraftClassInput(BaseModel):
 class DraftInputs(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    name: str = Field(min_length=1, max_length=200)
+    name: str = Field(min_length=3, max_length=80)
     classes: list[DraftClassInput] = Field(min_length=2, max_length=5)
 
     @field_validator("name")
     @classmethod
     def clean_project_name(cls, value: str) -> str:
         result = " ".join(value.split())
-        if not result:
-            raise ValueError("Enter a project name")
+        if not 3 <= len(result) <= 80:
+            raise ValueError("Project name must be between 3 and 80 characters")
         return result
 
     @model_validator(mode="after")
@@ -90,7 +90,7 @@ class DraftPatch(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     expected_revision: int = Field(ge=1)
-    name: str | None = Field(default=None, min_length=1, max_length=200)
+    name: str | None = Field(default=None, min_length=3, max_length=80)
     classes: list[DraftClassInput] | None = None
     selected_architectures: list[Architecture] | None = Field(default=None, max_length=5)
 
