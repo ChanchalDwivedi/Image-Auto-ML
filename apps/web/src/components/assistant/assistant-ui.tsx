@@ -24,7 +24,7 @@ export function AssistantLauncher() {
       <AssistantComposer compact />
       {!protectedApp ? <><p className="assistant-preview-note">This preview does not send messages anywhere.</p><Link className="assistant-signin-link" href="/login" onClick={() => setOpen(false)}>Sign in for workspace help</Link></> : null}
     </div> : null}
-    <button type="button" className="assistant-fab" aria-expanded={open} aria-controls="site-assistant" aria-label={open ? "Close assistant" : "Open assistant"} onClick={() => setOpen((value) => !value)}><MessageCircle size={23} aria-hidden="true" /></button>
+    <button type="button" className="assistant-fab" title={open ? "Close Chat" : "Open Chat"} aria-expanded={open} aria-controls="site-assistant" aria-label={open ? "Close AI chat" : "Open AI chat"} onClick={() => setOpen((value) => !value)}><MessageCircle size={23} aria-hidden="true" /></button>
   </div>;
 }
 

@@ -3,13 +3,14 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { Moon, Sun } from "lucide-react";
 
-type Theme = "light" | "dark";
+type Theme = "light" | "dark" | "system";
 const key = "image-automl-theme";
 let fallbackTheme: Theme = "light";
 let storageUnavailable = false;
 
 function applyTheme(theme: Theme) {
-  document.documentElement.dataset.theme = theme;
+  if (theme === "system") delete document.documentElement.dataset.theme;
+  else document.documentElement.dataset.theme = theme;
 }
 
 const changeEvent = "image-automl-theme-change";
@@ -18,7 +19,7 @@ function readTheme(): Theme {
   if (storageUnavailable) return fallbackTheme;
   try {
     const stored = localStorage.getItem(key);
-    return stored === "dark" ? "dark" : "light";
+    return stored === "dark" || stored === "system" ? stored : "light";
   } catch {
     // Browser privacy settings can block storage; keep the selection usable in this tab.
     storageUnavailable = true;
@@ -69,6 +70,7 @@ export function ThemeSelect() {
       <select aria-label="Color theme" value={theme} onChange={(event) => changeTheme(event.target.value as Theme)}>
         <option value="light">Light</option>
         <option value="dark">Dark</option>
+        <option value="system">System</option>
       </select>
     </label>
   );

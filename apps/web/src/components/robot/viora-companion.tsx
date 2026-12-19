@@ -38,8 +38,8 @@ const reactions: Record<string, RobotState> = {
 };
 
 const pageModes: Array<[RegExp, keyof typeof reactions]> = [
-  [/^\/$/, "welcome"], [/features|how-it-works|architectures|showcase/, "hover"], [/faq/, "think"],
-  [/about/, "welcome"], [/contact/, "point"], [/docs/, "sit"], [/privacy|terms|cookies/, "rest"],
+  [/^\/$/, "welcome"], [/features|how-it-works|architectures/, "hover"], [/faq/, "think"],
+  [/contact/, "point"], [/docs/, "sit"], [/privacy|terms|cookies/, "rest"],
   [/login|register|verify-email/, "welcome"], [/forgot-password/, "concern"], [/reset-password/, "hover"],
   [/projects\/new/, "point"], [/projects\?.*search/, "search"], [/dashboard\/projects$/, "hover"],
   [/models\//, "analyse"], [/notifications/, "hover"], [/settings|profile/, "sit"], [/admin/, "code"], [/offline/, "concern"],
@@ -235,12 +235,12 @@ export function VioraCompanion() {
     };
     const onScroll = () => {
       if (pathname !== "/" || lockUntil.current > Date.now()) return;
-      const sections = ["home", "features", "how-it-works", "architectures", "showcase", "faq"];
+      const sections = ["home", "features", "how-it-works", "architectures", "faq"];
       const point = document.elementFromPoint(Math.max(8, window.innerWidth * 0.55), Math.max(8, window.innerHeight * 0.45));
       const section = point?.closest("section[id]")?.id;
       if (!section || !sections.includes(section) || scrollSection.current === section) return;
       scrollSection.current = section;
-      const mode: keyof typeof reactions = section === "how-it-works" ? "collect" : section === "architectures" ? "code" : section === "showcase" ? "analyse" : section === "faq" ? "think" : section === "features" ? "hover" : "welcome";
+      const mode: keyof typeof reactions = section === "how-it-works" ? "collect" : section === "architectures" ? "code" : section === "faq" ? "think" : section === "features" ? "hover" : "welcome";
       transition(reactions[mode], 2, 2600);
     };
     const scheduleIdle = () => {

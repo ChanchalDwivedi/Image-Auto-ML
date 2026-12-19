@@ -34,13 +34,9 @@ export const architectures = [
 ] as const;
 
 export const workflow = [
-  ["Describe your classes", "Name the project and describe each class."],
-  ["Analyze requirements", "Review class descriptions for clarity and visual feasibility."],
-  ["Collect images", "Gather suitable images for each class."],
-  ["Validate images", "Reject corrupt, duplicate, or uncertain images."],
-  ["Prepare dataset", "Explore, balance, and split the dataset."],
-  ["Train models", "Train the selected models in a managed sequence."],
-  ["Compare results", "Evaluate on the same held-out images."],
-  ["Test predictions", "Test a model in the playground."],
-  ["Export model", "Download verified model packages."],
+  ["Define Your Idea", "Define the project, classes and selected model architectures."],
+  ["Let AI Prepare Your Data", "Collect, validate, clean and organize relevant images."],
+  ["Train Your Models", "Train selected architectures and follow actual project progress."],
+  ["Compare and Discover", "Explore model performance, comparisons and analytics."],
+  ["Test, Download and Use", "Test predictions and integrate trained models into other applications."],
 ] as const;

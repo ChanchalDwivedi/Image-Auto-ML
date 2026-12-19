@@ -1,11 +1,13 @@
 import type { Metadata } from "next";
 import { ContentPage } from "@/components/content-page";
 
-export const metadata: Metadata = { title: "Terms draft" };
+export const metadata: Metadata = { title: "Terms of Service" };
 
 export default function TermsPage() {
-  return <ContentPage title="Terms draft" intro="A placeholder for owner and legal review before the service is offered." note="This draft is not a final agreement and does not describe a live model-training service." illustration="/illustrations/evaluating-ai-model.svg">
-    <section><h2>Current preview</h2><p>The site offers informational pages and a remote product walkthrough. It does not submit work or generate a model. Account screens require owner configuration and live-flow verification before use. Inference, downloads, and hosted training are not available yet.</p></section>
-    <section><h2>Questions to resolve</h2><p>Before launch, the owner must define eligibility, acceptable use, user responsibilities for class descriptions and uploads, image and model license obligations, service availability, limitation of liability, deletion requests, and contact details. These terms must match the implemented product and applicable law.</p></section>
+  return <ContentPage title="Terms of Service" intro="This implementation draft describes the intended service boundaries and requires owner and legal review before launch." note="Legal identity, jurisdiction, eligibility, warranty and liability terms are intentionally not invented." illustration="/illustrations/evaluating-ai-model.svg">
+    <section><h2>Service scope</h2><p>The current public site is informational. It does not create projects, collect datasets, train models, run inference or provide downloads. Future features may be unavailable, paused, queued or removed. No accuracy, availability, training duration or conversion result is guaranteed.</p></section>
+    <section><h2>Acceptable use and responsibilities</h2><p>Users must provide lawful, accurate class descriptions and use the service only for permitted classification work. Do not submit unlawful, infringing, harmful, private or malicious content; attempt unauthorized access; bypass quotas; or use outputs for high-risk decisions without appropriate review.</p></section>
+    <section><h2>Images, models and artifacts</h2><p>Users remain responsible for rights to supplied inputs and downstream use. Acquired images carry provenance and license metadata where available, but provider metadata is not a guarantee of ownership. Model outputs can be wrong and must be independently evaluated. Conditional export formats may be unavailable.</p></section>
+    <section><h2>Deletion, suspension and support</h2><p>Users may request deletion through the configured account controls when available. Active jobs may be cancelled before deletion and retained data may have a bounded deletion lag. The contact channel is <a href="mailto:dwivedichanchal1@gmail.com">dwivedichanchal1@gmail.com</a>. Owner review must add the registered legal identity, governing law, jurisdiction, grievance process and final limitation terms.</p></section>
   </ContentPage>;
 }

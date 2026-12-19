@@ -1,79 +1,53 @@
 import Link from "next/link";
-import { Illustration } from "@/components/illustration";
-import {
-  ArrowRight, BookOpenText, BrainCircuit,
-  ChartNoAxesCombined, CheckCheck, CircleHelp, Database, Download, FlaskConical,
-  Images, ScanSearch,
-  Sparkles, WandSparkles, type LucideIcon,
-} from "lucide-react";
+import { ArrowRight, BrainCircuit, ChartNoAxesCombined, Download, FlaskConical, Images, Sparkles, WandSparkles, type LucideIcon } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { Illustration } from "@/components/illustration";
 import { HeroMedia } from "@/components/hero-media";
 import { architectures, workflow } from "@/lib/site-data";
 
 const features: { icon: LucideIcon; title: string; copy: string; illustration: string }[] = [
-  { icon: BrainCircuit, title: "AI requirement analysis", copy: "Analyze class descriptions for ambiguity, overlap, and visual feasibility before collection.", illustration: "/illustrations/ai-analyzing-project.svg" },
-  { icon: Images, title: "Image collection", copy: "Gather suitable images for each of your classes.", illustration: "/illustrations/collecting-images.svg" },
-  { icon: ScanSearch, title: "Dataset validation and preparation", copy: "Check image quality, remove duplicates, balance classes, and create safe dataset splits.", illustration: "/illustrations/preparing-dataset.svg" },
-  { icon: FlaskConical, title: "Automated model training", copy: "Train the selected architectures sequentially within measured resource limits.", illustration: "/illustrations/training-ai-model.svg" },
-  { icon: ChartNoAxesCombined, title: "Model evaluation", copy: "Compare measured accuracy, F1, latency, and other results on held-out data.", illustration: "/illustrations/evaluating-ai-model.svg" },
-  { icon: Download, title: "Model exports", copy: "Download a verified model package when your work is complete.", illustration: "/illustrations/download-ready.svg" },
+  { icon: BrainCircuit, title: "Intelligent Project Creation", copy: "Turn your ideas into AI-ready projects. Simply define what you want to classify and let intelligent automation handle the complexity.", illustration: "/illustrations/ai-analyzing-project.svg" },
+  { icon: Images, title: "Automated Dataset Preparation", copy: "From finding relevant images to cleaning and organizing them, your dataset is prepared automatically.", illustration: "/illustrations/preparing-dataset.svg" },
+  { icon: FlaskConical, title: "Powerful Model Training", copy: "Train multiple AI models without writing code and follow your project's progress in real time.", illustration: "/illustrations/training-ai-model.svg" },
+  { icon: ChartNoAxesCombined, title: "Smart Comparison & Analytics", copy: "Discover your best-performing model through intuitive comparisons, interactive insights and detailed reports.", illustration: "/illustrations/evaluating-ai-model.svg" },
+  { icon: Download, title: "Test, Download & Integrate", copy: "Test your models with new images, explore predictions and download trained models for your own applications.", illustration: "/illustrations/download-ready.svg" },
+  { icon: WandSparkles, title: "Intelligent Assistance", copy: "Get helpful guidance from the AI assistant and enjoy an interactive experience with VIORA, your digital companion.", illustration: "/illustrations/ai-analyzing-project.svg" },
 ];
 
 const faqs = [
-  { question: "Can I train a model on this site today?", answer: "Not yet. The public site provides a remote walkthrough video. It does not create a project, fetch images, or train a model." },
-  { question: "Where would training images come from?", answer: "The planned product gathers suitable images from approved sources and keeps their usage details with the project. Availability and suitability are not guaranteed." },
-  { question: "Do I need to choose all five architectures?", answer: "The planned product lets users select individual architectures, a recommendation, or all five. The remote walkthrough explains the planned selection flow." },
-  { question: "Can I download or test a model?", answer: "Downloads and the prediction playground require completed, verified models. Neither is available in the current public-site slice." },
-  { question: "Is the robot the AI chatbot?", answer: "No. The planned robot is a separate, deterministic site companion. The planned chatbot is a support interface with permission-limited answers." },
-];
+  ["What is CLASVIORA AI?", "CLASVIORA AI is a no-code image classification platform designed to help you turn class descriptions into trained, downloadable models."],
+  ["Do I need coding or machine learning knowledge?", "No. The planned workflow is designed for people who want to build image classifiers without writing machine learning code."],
+  ["Do I need to provide my own dataset?", "The planned workflow collects and prepares eligible images from approved sources. Dataset availability and suitability are not guaranteed."],
+  ["Can I train multiple models?", "Yes. You can select individual architectures, recommended models or all five supported architectures for comparison."],
+  ["How long does model training take?", "Training time depends on the project, dataset and available resources. CLASVIORA AI will show recorded progress when training is connected; it does not promise a fixed duration."],
+  ["Can I download and use trained models?", "The planned product provides verified model packages when an export is available. The current public preview does not create downloadable models."],
+  ["Can I test a model before downloading?", "The planned prediction playground lets you test completed models. The current public preview does not run inference."],
+  ["How is my data protected?", "The product is designed around private project artifacts, ownership checks and retention controls. Final enforcement and provider configuration still require verification before launch."],
+  ["Can I use CLASVIORA AI on mobile devices?", "The responsive web application is designed for mobile browsers, with installable PWA behavior varying by browser and device."],
+  ["Who is VIORA?", "VIORA is CLASVIORA's deterministic digital robot companion. VIORA is separate from the AI support assistant and does not fabricate processing progress."],
+] as const;
 
 export function HomeHero() {
-  return <section id="home" className="hero hero-video-section section-anchor">
-    <div className="container"><HeroMedia text="CLASVIORA" /></div>
-    <div className="container hero-video-actions"><p>The planned workflow analyzes your classes, collects eligible images, prepares data, trains selected models, and makes results easier to compare and export.</p><div className="hero-actions"><Button asChild><Link href="/#demo">Get Started <ArrowRight size={17} aria-hidden="true" /></Link></Button><Button asChild variant="outline"><Link href="/#demo">Watch the demo</Link></Button></div><p className="availability-note"><CheckCheck size={17} aria-hidden="true" /> Public preview only. Training and accounts are not connected yet.</p></div>
-  </section>;
+  return <section id="home" className="hero hero-video-section section-anchor"><div className="container"><HeroMedia /></div><div className="container hero-video-actions"><div><p className="hero-eyebrow">AI-Powered Image Classification</p><h1>Build Intelligence. Not Code.</h1><p>Turn your ideas into powerful image classification models without writing a single line of machine learning code. Let AI collect, prepare, train, evaluate and compare models — all in one intelligent platform.</p><div className="hero-actions"><Button asChild><Link href="/register">Get Started <ArrowRight size={17} aria-hidden="true" /></Link></Button><Button asChild variant="outline"><Link href="#demo">Watch Demo</Link></Button></div><p className="hero-supporting">No-Code <span aria-hidden="true">•</span> Automated Datasets <span aria-hidden="true">•</span> 5 Model Architectures</p></div></div></section>;
 }
 
 export function FeaturesSection() {
-  return <section id="features" className="section section-anchor">
-    <div className="container">
-      <div className="section-heading"><div><h2>Features</h2><p>Everything you need to move from image ideas to usable model packages.</p></div></div>
-      <div className="features-grid">{features.map(({ icon: Icon, title, copy, illustration }) => <article className="feature-card" key={title}><div className="feature-visual"><div className="feature-icon"><Icon size={23} strokeWidth={1.8} aria-hidden="true" /></div><Illustration src={illustration} alt="" width={640} height={480} /></div><h3>{title}</h3><span className="feature-rule" aria-hidden="true" /><p>{copy}</p></article>)}</div>
-    </div>
-  </section>;
+  return <section id="features" className="section section-anchor"><div className="container"><div className="section-heading"><div><p className="section-eyebrow">POWERFUL FEATURES</p><h2>Powerful AI. Effortlessly Simple.</h2><p>Everything you need to create, train and use intelligent image classification models — without the complexity.</p></div></div><div className="features-grid">{features.map(({ icon: Icon, title, copy, illustration }) => <article className="feature-card" key={title}><div className="feature-visual"><div className="feature-icon"><Icon size={23} strokeWidth={1.8} aria-hidden="true" /></div><Illustration src={illustration} alt="" width={640} height={480} /></div><h3>{title}</h3><span className="feature-rule" aria-hidden="true" /><p>{copy}</p></article>)}</div></div></section>;
 }
 
 export function WorkflowSection() {
-  const icons: LucideIcon[] = [BookOpenText, WandSparkles, Images, ScanSearch, Database, FlaskConical, ChartNoAxesCombined, Sparkles, Download];
-  return <section id="how-it-works" className="section section-anchor workflow-band"><div className="container">
-    <div className="section-heading"><div><h2>How it works</h2><p>A clear path from class descriptions to a verified model package.</p></div></div>
-    <div className="workflow-radial"><div className="workflow-radial-ring" aria-hidden="true" /><div className="workflow-radial-core"><span>Image AutoML</span><strong>How it<br />works</strong></div><ol className="workflow-sequence">{workflow.map(([title, copy], index) => { const Icon = icons[index]; return <li key={title} tabIndex={0}><span className="step-number">{index + 1}</span><Icon size={22} strokeWidth={1.8} aria-hidden="true" /><h3>{title}</h3><p className="workflow-tooltip" role="tooltip">{copy}</p></li>; })}</ol></div>
-  </div></section>;
+  return <section id="how-it-works" className="section section-anchor workflow-band"><div className="container"><div className="section-heading"><div><p className="section-eyebrow">HOW IT WORKS</p><h2>From Idea to Intelligence.</h2><p>Five simple steps. No coding. No machine learning expertise required.</p></div></div><ol className="workflow-list">{workflow.map(([title, copy], index) => <li key={title} tabIndex={0}><span className="step-number">{index + 1}</span><Sparkles size={22} strokeWidth={1.8} aria-hidden="true" /><h3>{title}</h3><p>{copy}</p></li>)}</ol><div className="workflow-cta"><h3>Your Idea. Our Intelligence.</h3><p>Start building your own AI model today.</p><Button asChild><Link href="/register">Create Your First Project <ArrowRight size={17} aria-hidden="true" /></Link></Button></div></div></section>;
 }
 
 export function ArchitecturesSection() {
-  return <section id="architectures" className="section section-anchor"><div className="container">
-    <div className="section-heading"><div><h2>Five architectures to compare</h2><p>Planned support. Tradeoffs describe model families, not measured results for this platform.</p></div></div>
-    <div className="architecture-grid">{architectures.map((item, index) => <article className="architecture-card" key={item.name}><div className="architecture-visual"><Illustration src={`/illustrations/Architectures/${["resnet50", "efficientnetv2-s", "mobilenetv3-large", "convnext-tiny", "advanced-visual-understanding"][index]}.svg`} alt="" width={640} height={480} /></div><div className="architecture-copy"><span className="architecture-label">Architecture</span><h3>{item.name}</h3><p>{item.note}</p><p className="architecture-fit">{item.fit}</p><div className="architecture-actions" aria-hidden="true"><span /><span /><span /></div></div></article>)}</div>
-  </div></section>;
-}
-
-export function ShowcaseSection() {
-  return <section id="showcase" className="section section-anchor showcase-band"><div className="container">
-    <div className="section-heading"><div><h2>A look at the planned workspace</h2><p>Illustrative interface examples only. No project, training job, prediction, or measured result is shown.</p></div><span className="illustrative-tag">Illustrative, not live data</span></div>
-    <div className="showcase-grid">
-      <article className="showcase-panel showcase-wizard"><span className="panel-label">Illustrative wizard</span><h3>Describe the classes</h3><div className="mock-field"><span>Project name</span><strong>Leaf condition classifier</strong></div><div className="mock-field"><span>Class 1</span><strong>Healthy leaf</strong></div><div className="mock-field"><span>Class 2</span><strong>Diseased leaf</strong></div><p>No project was created.</p></article>
-      <article className="showcase-panel"><span className="panel-label">Illustrative status</span><h3>See every stage</h3><ol className="mock-stage-list"><li><span /> Analyze descriptions</li><li><span /> Collect eligible images</li><li><span /> Prepare and train</li><li><span /> Evaluate and export</li></ol><p>No job is running; progress appears only when work is recorded.</p></article>
-      <article className="showcase-panel"><span className="panel-label">Illustrative comparison</span><h3>Compare real results later</h3><div className="mock-table" role="table" aria-label="Illustrative comparison layout with no results"><div role="row"><span role="columnheader">Model</span><span role="columnheader">Macro F1</span><span role="columnheader">Latency</span></div><div role="row"><span role="cell">Selected model</span><span role="cell">No result</span><span role="cell">No result</span></div></div><p>Metrics will be shown only after evaluation.</p></article>
-      <article className="showcase-panel"><span className="panel-label">Illustrative analytics and playground</span><h3>Understand and try a model</h3><div className="mock-playground"><div className="mock-image"><Images size={30} aria-hidden="true" /></div><div><strong>Image preview</strong><span>Prediction unavailable</span><span>Scores unavailable</span></div></div><p>Uploads and inference are not connected in this preview.</p></article>
-    </div>
-  </div></section>;
+  const artwork = ["resnet50", "efficientnetv2-s", "mobilenetv3-large", "convnext-tiny", "advanced-visual-understanding"];
+  return <section id="architectures" className="section section-anchor"><div className="container"><div className="section-heading"><div><p className="section-eyebrow">SUPPORTED ARCHITECTURES</p><h2>Five Powerful Models. Endless Possibilities.</h2><p>Choose from five advanced AI architectures, each offering different strengths in performance, speed and efficiency.</p></div></div><div className="architecture-grid">{architectures.map((item, index) => <article className="architecture-card" key={item.name}><div className="architecture-visual"><Illustration src={`/illustrations/Architectures/${artwork[index]}.svg`} alt="" width={640} height={480} /></div><div className="architecture-copy"><h3>{item.name === "ViT-B/16" ? "Vision Transformer (ViT-B/16)" : item.name} <span>— {index === 0 ? "Reliable & Versatile" : index === 1 ? "Balanced & Efficient" : index === 2 ? "Fast & Lightweight" : index === 3 ? "Modern & Powerful" : "Advanced Visual Understanding"}</span></h3><p>{item.note}</p><p className="architecture-fit">{item.fit}</p></div></article>)}</div><div className="architecture-cta"><div><h3>Not sure which model to choose?</h3><p>Let intelligent recommendations guide you towards the most suitable architectures for your project.</p></div><Button asChild><Link href="/register">Create Your Project <ArrowRight size={17} aria-hidden="true" /></Link></Button></div></div></section>;
 }
 
 export function FaqSection() {
-  return <section id="faq" className="section section-anchor"><div className="container faq-layout"><div><CircleHelp className="faq-icon" size={28} aria-hidden="true" /><h2>Frequently asked questions</h2><p>What the public preview does today, and what the blueprint plans next.</p></div><div className="faq-list">{faqs.map((item) => <details key={item.question}><summary>{item.question}</summary><p>{item.answer}</p></details>)}</div></div></section>;
+  return <section id="faq" className="section section-anchor"><div className="container faq-layout"><div><p className="section-eyebrow">FREQUENTLY ASKED QUESTIONS</p><h2>Curious About CLASVIORA AI?</h2><p>Everything you need to know before building your first AI model.</p></div><div className="faq-list">{faqs.map(([question, answer]) => <details key={question} name="clasviora-faq"><summary>{question}</summary><p>{answer}</p></details>)}<p className="faq-contact">Still have questions? <Link href="/contact">We&apos;re here to help.</Link></p></div></div></section>;
 }
 
 export function FinalCta() {
-  return <section className="section final-cta"><div className="container cta-inner"><div><h2>See the workflow in action.</h2><p>Watch the remote product demo while the full platform is being built.</p></div><Button variant="outline" asChild><Link href="/#demo">Watch the demo <ArrowRight size={17} aria-hidden="true" /></Link></Button></div></section>;
+  return <section className="section final-cta"><div className="container cta-inner"><div><h2>Build Intelligence. Not Code.</h2><p>Start creating your first image classification project.</p></div><Button asChild><Link href="/register">Get Started <ArrowRight size={17} aria-hidden="true" /></Link></Button></div></section>;
 }
