@@ -28,7 +28,7 @@ def start_processing(
     job = create_or_get_job(settings, identity.user_id, project_id, idempotency_key)
     if not job.pop("_existing", False):
         try:
-            enqueue_processing(str(job["id"]))
+            enqueue_processing(str(job["id"]), str(job["project_id"]))
         except QueueUnavailable:
             raise HTTPException(status_code=503, detail="Processing worker is not configured") from None
     return ProcessingJobResponse(**job)
@@ -61,7 +61,9 @@ async def processing_stream(project_id: UUID, after: int = Query(default=0, ge=0
             events = read_events(settings, identity.user_id, project_id, cursor)
             for event in events:
                 cursor = event["sequence"]
-                yield f"id: {cursor}\nevent: processing\ndata: {json.dumps(event, default=str)}\n\n"
+                snapshot = read_job(settings, identity.user_id, project_id)
+                snapshot["latest_event"] = event
+                yield f"id: {cursor}\nevent: processing\ndata: {json.dumps(snapshot, default=str)}\n\n"
             job = read_job(settings, identity.user_id, project_id)
             if job["status"] in {"completed", "partially_completed", "failed", "cancelled"}:
                 yield f"event: terminal\ndata: {json.dumps(job, default=str)}\n\n"
@@ -82,5 +84,11 @@ def cancel_processing(project_id: UUID, identity: VerifiedIdentity = Depends(req
 def retry_processing(project_id: UUID, identity: VerifiedIdentity = Depends(require_identity),
                      settings: Settings = Depends(get_settings)) -> ProcessingJobResponse:
     read_job(settings, identity.user_id, project_id)
-    # The current worker task cannot resume work. Leave the failed job intact.
-    raise HTTPException(status_code=503, detail="Retry worker is not available yet")
+    if celery_app is None:
+        raise HTTPException(status_code=503, detail="Processing worker is not configured")
+    job = create_or_get_job(settings, identity.user_id, project_id, f"retry-{identity.user_id}-{project_id}")
+    try:
+        enqueue_processing(str(job["id"]), str(job["project_id"]))
+    except QueueUnavailable:
+        raise HTTPException(status_code=503, detail="Processing worker is not configured") from None
+    return ProcessingJobResponse(**job)

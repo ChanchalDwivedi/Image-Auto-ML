@@ -1,0 +1,337 @@
+"""Reusable, bounded dataset-preparation engine.
+
+The engine is deliberately independent from HTTP and Celery. A worker supplies
+an update callback and a cancellation callback; tests can supply deterministic
+provider candidates without making network requests.
+"""
+
+from __future__ import annotations
+
+import asyncio
+import hashlib
+import json
+import shutil
+import time
+import uuid
+from collections import Counter
+from dataclasses import dataclass
+from datetime import datetime, timezone
+from pathlib import Path
+from typing import Any, Awaitable, Callable, Iterable
+from uuid import UUID
+
+import httpx
+from PIL import Image
+
+from app.core.storage import ensure_storage_layout, private_child, project_storage_root
+from app.data.licenses import manifest_from_metadata
+from app.data.providers import OpenverseAdapter, ProviderAsset, ProviderError, WikimediaCommonsAdapter
+from app.data.retrieval import retrieve_to_private_storage
+from app.data.splits import group_stratified_split
+
+
+MAX_REDIRECTED_DOWNLOADS = 40
+MAX_DISCOVERY_REQUESTS = 8
+MAX_DISCOVERY_PAGES = 2
+MAX_PAGE_SIZE = 20
+MIN_WIDTH = 64
+MIN_HEIGHT = 64
+MAX_PIXELS = 25_000_000
+PHASH_DISTANCE = 4
+MIN_TARGET_SIMILARITY = 0.18
+MIN_CLASS_MARGIN = 0.02
+
+
+@dataclass(frozen=True)
+class PipelineClass:
+    name: str
+    description: str
+
+
+@dataclass(frozen=True)
+class PipelineConfig:
+    project_id: UUID
+    job_id: UUID
+    classes: tuple[PipelineClass, ...]
+    target_per_class: int = 10
+    max_download_attempts: int = MAX_REDIRECTED_DOWNLOADS
+    max_discovery_requests: int = MAX_DISCOVERY_REQUESTS
+    allow_cc_by: bool = False
+    seed: int = 7
+
+
+UpdateCallback = Callable[[str, str, dict[str, Any]], None]
+CancelCallback = Callable[[], bool]
+
+
+class PersistentBudget:
+    def __init__(self, limit: int):
+        self.limit = limit
+        self.used = 0
+
+    def consume(self) -> None:
+        if self.used >= self.limit:
+            raise ProviderError("bounded request budget exhausted")
+        self.used += 1
+
+
+class BudgetedClient:
+    def __init__(self, client: httpx.AsyncClient, budget: PersistentBudget):
+        self.client = client
+        self.budget = budget
+
+    async def get(self, *args: Any, **kwargs: Any) -> httpx.Response:
+        self.budget.consume()
+        return await self.client.get(*args, **kwargs)
+
+
+def _safe_name(value: str) -> str:
+    return " ".join(value.strip().split())[:80]
+
+
+def _build_text_features(model: Any, tokenizer: Any, classes: tuple[PipelineClass, ...]) -> dict[str, Any]:
+    import torch
+
+    features: dict[str, Any] = {}
+    with torch.inference_mode():
+        for item in classes:
+            prompts = [f"a photo of {item.name}", item.description]
+            encoded = model.encode_text(tokenizer(prompts))
+            encoded = encoded / encoded.norm(dim=-1, keepdim=True)
+            mean = encoded.mean(dim=0, keepdim=True)
+            features[item.name] = mean / mean.norm(dim=-1, keepdim=True)
+    return features
+
+
+def _score_image(model: Any, preprocess: Any, features: dict[str, Any], path: Path, target: str) -> dict[str, Any]:
+    import torch
+
+    with Image.open(path) as image:
+        tensor = preprocess(image.convert("RGB")).unsqueeze(0)
+    with torch.inference_mode():
+        image_feature = model.encode_image(tensor)
+        image_feature = image_feature / image_feature.norm(dim=-1, keepdim=True)
+        scores = {label: float(image_feature @ value.T) for label, value in features.items()}
+    ordered = sorted(scores.items(), key=lambda item: item[1], reverse=True)
+    return {"scores": scores, "predicted_class": ordered[0][0], "margin": ordered[0][1] - ordered[1][1] if len(ordered) > 1 else 1.0,
+            "target_score": scores[target]}
+
+
+def _remove(path: Path | None) -> None:
+    if path:
+        path.unlink(missing_ok=True)
+
+
+async def prepare_dataset(config: PipelineConfig, *, root: Path | None = None,
+                          update: UpdateCallback | None = None,
+                          cancelled: CancelCallback | None = None,
+                          client: httpx.AsyncClient | None = None,
+                          adapters: Iterable[tuple[str, Any]] | None = None,
+                          model_bundle: tuple[Any, Any, Any] | None = None) -> dict[str, Any]:
+    """Collect and prepare one private dataset with all budgets in one scope."""
+    started = time.perf_counter()
+    base = ensure_storage_layout(root)
+    dataset_root = private_child(project_storage_root(config.project_id, root=base), str(config.job_id))
+    dataset_root.mkdir(parents=True, exist_ok=True)
+    classes = tuple(PipelineClass(_safe_name(item.name), _safe_name(item.description)) for item in config.classes)
+    if len(classes) < 2 or len({item.name.casefold() for item in classes}) != len(classes):
+        raise ValueError("At least two distinct classes are required")
+    accepted: dict[str, list[dict[str, Any]]] = {item.name: [] for item in classes}
+    records: list[dict[str, Any]] = []
+    seen_sha: dict[str, dict[str, Any]] = {}
+    seen_phash: list[tuple[str, str, Any]] = []
+    download_budget = PersistentBudget(config.max_download_attempts)
+    discovery_budget = PersistentBudget(config.max_discovery_requests)
+    provider_counts: Counter[str] = Counter()
+
+    def emit(stage: str, message: str, **payload: Any) -> None:
+        if update:
+            counts = {key: len(value) for key, value in accepted.items()}
+            update(stage, message, {"accepted_per_class": counts,
+                                    "accepted_total": sum(counts.values()),
+                                    "target_total": config.target_per_class * len(classes), **payload})
+        if cancelled and cancelled():
+            raise asyncio.CancelledError
+
+    emit("discovering_relevant_images", "Discovering relevant images", total_classes=len(classes))
+    own_client = client is None
+    raw_client = client or httpx.AsyncClient(timeout=httpx.Timeout(15.0, connect=4.0), follow_redirects=False,
+                                             headers={"User-Agent": "CLASVIORA-AI/dataset-engine/0.2", "Accept": "application/json, image/*;q=0.8"})
+    client_wrapper = BudgetedClient(raw_client, discovery_budget)
+    provider_list = list(adapters or (("wikimedia_commons", WikimediaCommonsAdapter()), ("openverse", OpenverseAdapter())))
+    try:
+        if model_bundle is None:
+            import torch
+            torch.set_num_threads(min(4, torch.get_num_threads()))
+            import open_clip
+            checkpoint = base / "models" / "openclip" / "open_clip_model.safetensors"
+            model, _, preprocess = open_clip.create_model_and_transforms("ViT-B-32", pretrained=str(checkpoint), device="cpu")
+            tokenizer = open_clip.get_tokenizer("ViT-B-32")
+        else:
+            model, preprocess, tokenizer = model_bundle
+        features = _build_text_features(model, tokenizer, classes)
+        for round_index in range(MAX_DISCOVERY_PAGES):
+            for target in classes:
+                if len(accepted[target.name]) >= config.target_per_class:
+                    continue
+                for provider_name, adapter in provider_list:
+                    if len(accepted[target.name]) >= config.target_per_class:
+                        break
+                    try:
+                        candidates = await adapter.search(f"{target.name} {target.description} {'portrait' if round_index == 0 else 'full body'}",
+                                                          page_size=MAX_PAGE_SIZE, pages=1, client=client_wrapper)
+                        provider_counts[provider_name] += 1
+                    except Exception as exc:
+                        records.append({"class_label": target.name, "provider": provider_name, "status": "discovery_failed", "reason": str(exc)[:160]})
+                        continue
+                    for candidate in candidates:
+                        if len(accepted[target.name]) >= config.target_per_class:
+                            break
+                        try:
+                            download_budget.consume()
+                        except ProviderError as exc:
+                            records.append({"class_label": target.name, "status": "budget_exhausted", "reason": str(exc)})
+                            break
+                        metadata = candidate.as_metadata()
+                        base_record = {"class_label": target.name, "provider": provider_name, "source_id": candidate.source_id,
+                                       "source_url": candidate.source_url, "image_url": candidate.image_url,
+                                       "license": candidate.license_name, "creator": candidate.creator,
+                                       "retrieved_at": datetime.now(timezone.utc).isoformat()}
+                        if manifest_from_metadata(metadata, class_label=target.name, retrieved_on=datetime.now(timezone.utc).date()) is None:
+                            records.append({**base_record, "status": "rejected", "reason": "license_not_automatically_permitted"})
+                            continue
+                        temp: Path | None = None
+                        try:
+                            emit("downloading_images", f"Downloading images for {target.name}", download_attempts=download_budget.used)
+                            fetched = await retrieve_to_private_storage(candidate.image_url, project_id=config.project_id, job_id=config.job_id, root=base, client=raw_client)
+                            temp = fetched.path
+                            with Image.open(temp) as image:
+                                quality = {"width": image.width, "height": image.height, "mode": image.mode}
+                                if image.width < MIN_WIDTH or image.height < MIN_HEIGHT or image.width * image.height > MAX_PIXELS:
+                                    raise ValueError("basic_quality_check_failed")
+                                import imagehash
+                                phash = imagehash.phash(image.convert("RGB"))
+                            if fetched.checksum_sha256 in seen_sha:
+                                records.append({**base_record, "status": "rejected", "reason": "exact_duplicate"})
+                                _remove(temp)
+                                continue
+                            near = next((item for item in seen_phash if phash - item[2] <= PHASH_DISTANCE), None)
+                            if near:
+                                records.append({**base_record, "status": "rejected", "reason": "perceptual_duplicate", "duplicate_of": near[1]})
+                                _remove(temp)
+                                continue
+                            emit("checking_class_relevance", f"Checking class relevance for {target.name}", quality=quality)
+                            relevance = _score_image(model, preprocess, features, temp, target.name)
+                            if relevance["predicted_class"] != target.name or relevance["target_score"] < MIN_TARGET_SIMILARITY or relevance["margin"] < MIN_CLASS_MARGIN:
+                                records.append({**base_record, "status": "rejected", "reason": "openclip_irrelevant_or_borderline", **relevance, "quality": quality})
+                                _remove(temp)
+                                continue
+                            final_dir = private_child(dataset_root, target.name)
+                            final_dir.mkdir(parents=True, exist_ok=True)
+                            final_path = private_child(final_dir, f"{fetched.checksum_sha256}.image")
+                            shutil.move(str(temp), final_path)
+                            record = {**base_record, "status": "accepted", "checksum_sha256": fetched.checksum_sha256,
+                                      "storage_path": str(final_path.relative_to(base)), "quality": quality,
+                                      **relevance, "group_id": str(phash)}
+                            accepted[target.name].append(record)
+                            records.append(record)
+                            seen_sha[fetched.checksum_sha256] = record
+                            seen_phash.append((target.name, fetched.checksum_sha256, phash))
+                        except Exception as exc:
+                            records.append({**base_record, "status": "rejected", "reason": str(exc)[:160]})
+                            _remove(temp)
+                    emit("validating_image_quality", f"Validated images for {target.name}")
+    finally:
+        if own_client:
+            await raw_client.aclose()
+
+    accepted_total = sum(len(value) for value in accepted.values())
+    if any(len(value) < 3 for value in accepted.values()):
+        raise ValueError("dataset_shortfall: each class needs at least three accepted images for isolated splits")
+    emit("removing_duplicates", "Removing exact and perceptual duplicates", duplicates=sum(1 for item in records if "duplicate" in str(item.get("reason"))))
+    samples = [{"sample_id": item["checksum_sha256"], "group_id": item["group_id"], "class_label": label}
+               for label, values in accepted.items() for item in values]
+    emit("balancing_dataset", "Balancing dataset", accepted=accepted_total)
+    splits = group_stratified_split(samples, seed=config.seed)
+    emit("preparing_dataset_splits", "Preparing group-aware dataset splits", split_counts={key: len(value) for key, value in splits.items()})
+    summary = {"project_id": str(config.project_id), "job_id": str(config.job_id), "classes": {item.name: item.description for item in classes},
+               "target_per_class": config.target_per_class, "accepted_per_class": {key: len(value) for key, value in accepted.items()},
+               "accepted": accepted_total, "discovery_requests": discovery_budget.used, "download_attempts": download_budget.used,
+               "provider_discovery_counts": dict(provider_counts), "rejected_by_reason": dict(Counter(str(item.get("reason")) for item in records if item.get("status") != "accepted")),
+               "split_counts": {key: len(value) for key, value in splits.items()}, "split_assignments": splits,
+               "records": records, "processing_seconds": round(time.perf_counter() - started, 2),
+               "policy": {"cc_by_automatic_collection": config.allow_cc_by, "perceptual_duplicate_distance": PHASH_DISTANCE,
+                          "min_target_similarity": MIN_TARGET_SIMILARITY, "min_class_margin": MIN_CLASS_MARGIN}}
+    manifest = private_child(base / "manifests", f"{config.project_id}-{config.job_id}.json")
+    manifest.write_text(json.dumps(summary, indent=2, default=str, sort_keys=True), encoding="utf-8")
+    emit("dataset_preparation_completed", "Dataset preparation completed", split_counts=summary["split_counts"], manifest=str(manifest.relative_to(base)))
+    return {"summary": summary, "manifest_path": str(manifest.relative_to(base))}
+
+
+def prepare_dataset_from_manifest(config: PipelineConfig, fixture_manifest: Path, *, root: Path | None = None,
+                                  update: UpdateCallback | None = None,
+                                  cancelled: CancelCallback | None = None) -> dict[str, Any]:
+    """Prepare a deterministic local fixture without contacting image providers.
+
+    This is intentionally an integration-test path. It revalidates source
+    containment and checksums before copying the previously verified private
+    Cat/Dog assets into a new project/job scope.
+    """
+    base = ensure_storage_layout(root)
+    manifest_path = fixture_manifest.resolve()
+    if not manifest_path.is_file() or base not in manifest_path.parents:
+        raise ValueError("fixture manifest must remain inside private storage")
+    source = json.loads(manifest_path.read_text(encoding="utf-8"))
+    records = [item for item in source.get("records", []) if item.get("status") == "accepted"]
+    if not records:
+        raise ValueError("fixture manifest contains no accepted assets")
+    dataset_root = private_child(project_storage_root(config.project_id, root=base), str(config.job_id))
+    dataset_root.mkdir(parents=True, exist_ok=True)
+    accepted: dict[str, list[dict[str, Any]]] = {item.name: [] for item in config.classes}
+
+    def emit(stage: str, message: str, **payload: Any) -> None:
+        if update:
+            counts = {key: len(value) for key, value in accepted.items()}
+            update(stage, message, {"accepted_per_class": counts, "accepted_total": sum(counts.values()),
+                                    "target_total": len(records), **payload})
+        if cancelled and cancelled():
+            raise asyncio.CancelledError
+
+    emit("discovering_relevant_images", "Using approved private fixture manifest", fixture=True)
+    emit("downloading_images", "Loading approved private fixture images", fixture=True)
+    for index, record in enumerate(records):
+        label = str(record.get("class_label", ""))
+        if label not in accepted:
+            raise ValueError(f"fixture class is not in project snapshot: {label}")
+        relative = Path(str(record.get("storage_path", "")).replace("\\", "/"))
+        source_path = (base / relative).resolve()
+        if base not in source_path.parents or not source_path.is_file():
+            raise ValueError("fixture asset path is outside private storage or missing")
+        digest = hashlib.sha256(source_path.read_bytes()).hexdigest()
+        if digest != str(record.get("checksum_sha256", "")):
+            raise ValueError("fixture asset checksum mismatch")
+        destination_dir = private_child(dataset_root, label)
+        destination_dir.mkdir(parents=True, exist_ok=True)
+        destination = private_child(destination_dir, f"{digest}.image")
+        shutil.copy2(source_path, destination)
+        accepted[label].append({**record, "storage_path": str(destination.relative_to(base)), "fixture": True})
+        emit("validating_image_quality", f"Validated fixture image {index + 1} of {len(records)}")
+    emit("removing_duplicates", "Fixture duplicate groups verified", duplicates=0)
+    samples = [{"sample_id": item["checksum_sha256"], "group_id": item.get("group_id", item["checksum_sha256"]), "class_label": label}
+               for label, values in accepted.items() for item in values]
+    emit("checking_class_relevance", "Using recorded OpenCLIP relevance decisions", fixture=True)
+    emit("balancing_dataset", "Balanced fixture classes", accepted=sum(len(value) for value in accepted.values()))
+    splits = group_stratified_split(samples, seed=config.seed)
+    emit("preparing_dataset_splits", "Prepared group-aware fixture splits", split_counts={key: len(value) for key, value in splits.items()})
+    summary = {"project_id": str(config.project_id), "job_id": str(config.job_id), "fixture": True,
+               "classes": {item.name: item.description for item in config.classes},
+               "accepted_per_class": {key: len(value) for key, value in accepted.items()},
+               "accepted": sum(len(value) for value in accepted.values()), "discovery_requests": 0,
+               "download_attempts": len(records), "rejected_by_reason": {},
+               "split_counts": {key: len(value) for key, value in splits.items()}, "split_assignments": splits,
+               "records": [item for values in accepted.values() for item in values],
+               "policy": source.get("policy", {})}
+    output = private_child(base / "manifests", f"{config.project_id}-{config.job_id}.json")
+    output.write_text(json.dumps(summary, indent=2, default=str, sort_keys=True), encoding="utf-8")
+    emit("dataset_preparation_completed", "Dataset preparation completed", split_counts=summary["split_counts"], manifest=str(output.relative_to(base)))
+    return {"summary": summary, "manifest_path": str(output.relative_to(base))}

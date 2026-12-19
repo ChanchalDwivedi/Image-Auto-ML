@@ -25,6 +25,8 @@ class ProcessingJobResponse(BaseModel):
     attempt: int = Field(ge=0)
     error_code: str | None = None
     error_message: str | None = None
+    metrics: dict[str, Any] = Field(default_factory=dict)
+    dataset_manifest_path: str | None = None
     created_at: datetime
     updated_at: datetime
 

@@ -21,6 +21,9 @@ class AssetManifest:
     retrieved_on: date
     class_label: str
     checksum_sha256: str | None = None
+    attribution: str | None = None
+    license_version: str | None = None
+    metadata_snapshot: dict[str, Any] | None = None
 
 
 def normalize_license(value: Any) -> str:
@@ -37,13 +40,26 @@ def license_decision(value: Any) -> str:
     return "reject"
 
 
+def collection_license_decision(value: Any, *, allow_cc_by: bool = False) -> str:
+    """Apply the stricter automated-collection gate used by provider adapters."""
+    decision = license_decision(value)
+    if decision == "allow" and normalize_license(value).startswith(("cc by", "cc-by")) and not allow_cc_by:
+        return "review"
+    return decision
+
+
 def manifest_from_metadata(metadata: dict[str, Any], *, class_label: str, retrieved_on: date) -> AssetManifest | None:
     provider = str(metadata.get("provider", "")).strip()
     source_url = str(metadata.get("source_url", "")).strip()
     image_url = str(metadata.get("image_url", "")).strip()
     license_name = normalize_license(metadata.get("license"))
     license_url = str(metadata.get("license_url", "")).strip()
-    if not provider or not source_url or not image_url or license_decision(license_name) != "allow" or not license_url:
+    if not provider or not source_url or not image_url or collection_license_decision(license_name) != "allow" or not license_url:
         return None
-    return AssetManifest(provider, source_url, image_url, (str(metadata.get("creator")).strip() or None),
-                         license_name, license_url, retrieved_on, class_label.strip(), None)
+    return AssetManifest(
+        provider, source_url, image_url, (str(metadata.get("creator")).strip() or None),
+        license_name, license_url, retrieved_on, class_label.strip(), None,
+        (str(metadata.get("attribution")).strip() or None),
+        (str(metadata.get("license_version")).strip() or None),
+        dict(metadata),
+    )

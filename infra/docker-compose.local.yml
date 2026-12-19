@@ -49,6 +49,27 @@ services:
       timeout: 5s
       retries: 12
 
+  worker:
+    profiles: ["worker"]
+    build:
+      context: ..
+      dockerfile: infra/worker.Dockerfile
+    environment:
+      DATABASE_URL: ${WORKER_DATABASE_URL:?Set WORKER_DATABASE_URL to the restricted runtime URL}
+      VALKEY_URL: ${WORKER_VALKEY_URL:?Set WORKER_VALKEY_URL to the authenticated Valkey URL}
+      CLASVIORA_STORAGE_ROOT: /var/lib/clasviora
+    depends_on:
+      valkey:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+    volumes:
+      - ${CLASVIORA_LOCAL_STORAGE:-D:/ClasvioraData}:/var/lib/clasviora
+    mem_limit: 1536m
+    cpus: 2.00
+    restart: "no"
+    command: ["celery", "-A", "app.worker.celery_app:celery_app", "worker", "--loglevel=INFO", "--concurrency=1", "--prefetch-multiplier=1"]
+
 volumes:
   clasviora_valkey_data:
   clasviora_postgres_test_data:
