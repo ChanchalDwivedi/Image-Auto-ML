@@ -12,6 +12,7 @@ test-results/
 *.tsbuildinfo
 __pycache__/
 .venv/
+.venv-broken-python31210/
 *.egg-info/
 .pytest_cache/
 /datasets/

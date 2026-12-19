@@ -55,3 +55,15 @@ export function VerifyPanel({ invalid = false }: { invalid?: boolean }) {
     <p className="auth-switch"><Link href="/login">Return to login</Link></p>
   </div>;
 }
+
+export function VerificationSuccess({ authenticated, next }: { authenticated: boolean; next: string }) {
+  useEffect(() => {
+    window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Email verified", priority: 4, durationMs: 3200 } }));
+  }, []);
+  const destination = authenticated ? next : `/login?next=${encodeURIComponent(next)}`;
+  return <div className="auth-form verification-success">
+    <AuthMessage>Email verified successfully!</AuthMessage>
+    <p>{authenticated ? "Your verified session is ready." : "Your email is confirmed. Sign in to continue to your account."}</p>
+    <Link className="auth-submit auth-submit-link" href={destination}>{authenticated ? "Continue to Dashboard" : "Continue to Login"}</Link>
+  </div>;
+}

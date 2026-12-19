@@ -172,6 +172,7 @@ svg { flex-shrink: 0; }
 .auth-message-error { border-left-color: #e11d48; }
 .auth-submit, .auth-google, .auth-logout { min-height: 45px; padding: 9px 16px; border-radius: 9px; font-weight: 700; }
 .auth-submit { border: 1px solid #4f46e5; background: #4f46e5; color: #fff; }
+.auth-submit-link { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 .auth-google, .auth-logout { border: 1px solid var(--border); background: var(--surface); color: var(--foreground); }
 .auth-submit:disabled, .auth-google:disabled, .auth-logout:disabled { cursor: not-allowed; opacity: .55; }
 .auth-divider { margin: 22px 0; text-align: center; color: var(--muted); font-size: .8rem; }

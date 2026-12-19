@@ -844,3 +844,191 @@ Mandatory before launch: owner-supplied hero and demonstration video sources; ap
 Optional: social preview image, dedicated hero/AI-assistance illustrations and notification-specific icon.
 
 Intentionally deferred: real dataset collection, training/evaluation/inference, live email delivery, full chatbot backend, advanced VIORA functionality and deployment-specific SEO/security values. Module 04 was not started.
+
+## Module 04 independent corrections and database verification — 20 December 2026
+
+Scope: repaired the local API Python environment, performed read-only hosted database checks, and corrected the authentication browser tests. No hosted users, emails, migrations, roles, permissions, application auth flows, commits, pushes or deployments were changed.
+
+### Python environment
+
+The original `apps/api/.venv/pyvenv.cfg` referenced the unavailable WindowsApps Python 3.12.10 executable. No Python 3.11 interpreter or Python launcher registration was available. The project manifest permits Python `>=3.11,<3.13`; the existing compatible bundled Python 3.12.14 was used. The broken environment was preserved at `apps/api/.venv-broken-python31210`, and a new `apps/api/.venv` was created without changing dependency versions. Existing package files were reused locally from the preserved environment; no package download or installation occurred.
+
+| Check | Result |
+| --- | --- |
+| New venv interpreter | Python 3.12.14; `pyvenv.cfg` points to the existing bundled interpreter. |
+| Imports and locked versions | FastAPI 0.168.0, SQLAlchemy 2.0.59, psycopg 3.3.10, Alembic 1.20.1, pytest 9.2.0, HTTPX 0.29.0 and PyJWT 2.15.1 imported successfully. |
+| Fresh API suite | `python -m pytest tests -q -p no:cacheprovider --basetemp <workspace temp>`: 46 passed, 7 skipped, 3 warnings. |
+| Focused auth API tests | `python -m pytest tests/test_auth.py -q`: 5 passed. |
+
+### Hosted database read-only verification
+
+The runtime URL is separately configured with username `clasviora_runtime`, host `aws-1-eu-west-1.pooler.supabase.com`, port 5432 and database `postgres`. Its connection fails before authentication with the sanitized pooler error `ENOIDENTIFIER: no tenant identifier provided`, so restricted runtime identity, runtime grants and runtime `SET LOCAL ROLE` behavior remain unverified. This is a pooler username/tenant compatibility issue, not evidence that the restricted connection is secure.
+
+The separate migration URL is configured with a different username and connected successfully as `current_user=postgres`, `session_user=postgres`. Read-only metadata showed: `clasviora_runtime` exists as LOGIN, NOSUPERUSER, NOBYPASSRLS; `image_automl_api` and `image_automl_api_write` exist as NOLOGIN, NOSUPERUSER, NOBYPASSRLS; the runtime role is a member of both application roles; 18 RLS-enabled tables out of 19 public tables; 66 policies across 18 tables; migration revision `20261218_0011`; and distinct runtime/migration configured values. The migration connection itself could not `SET LOCAL ROLE image_automl_api` or `image_automl_api_write` (`permission denied`), so effective scoped role switching is not verified. No database writes were executed.
+
+### Authentication Playwright correction
+
+Updated `apps/web/tests/auth.browser.test.mjs` to branch on the actual configured/unconfigured authentication state instead of requiring Supabase to be unconfigured. Assertions for configured controls, unconfigured fallback, registration validation, password visibility, responsive layout, protected dashboard redirects and rejection of external callback destinations remain active. The corrected test command was `$env:E2E_BASE_URL='http://127.0.0.1:3000'; node --test tests/auth.browser.test.mjs`: 3 passed, 0 failed. No hosted registration, login, OAuth, recovery or email operation was submitted.
+
+### Changed files and owner actions
+
+Changed: `apps/web/tests/auth.browser.test.mjs` and this record. Local ignored environment paths were repaired/preserved as described above. Owner action required: provide the corrected Supabase pooler runtime username/tenant-compatible connection credential, then authorize a repeat of the same read-only runtime identity, role-switch, grant and RLS checks. Do not treat the current migration connection as a runtime security verification.
+
+## Module 04 runtime database connection correction — 20 December 2026
+
+Scope: corrected only the ignored local runtime pooler username and performed fresh read-only runtime, migration-separation, role-switch, RLS and API checks. No hosted roles, grants, passwords, migrations, data, users, emails, commits or deployments were changed.
+
+### Runtime username correction
+
+The Supabase project reference derived from the configured project URL and the migration pooler username was `jogcujhagdmahutqfpyi`; both references agreed. The ignored `apps/api/.env` runtime username was changed from `clasviora_runtime` to `clasviora_runtime.jogcujhagdmahutqfpyi`. The runtime password, pooler host, port, database, connection parameters and `MIGRATION_DATABASE_URL` were preserved. No full URL or secret was printed. The repaired local environment remains Python 3.12.14; the project constraint remains `>=3.11,<3.13`, while the frozen blueprint's preferred version is Python 3.11. No interpreter or dependency version was changed.
+
+### Fresh runtime verification
+
+| Check | Result |
+| --- | --- |
+| `SELECT 1` | Passed. |
+| Identity | `current_user=clasviora_runtime`, `session_user=clasviora_runtime`. |
+| Runtime attributes | `LOGIN`, `NOSUPERUSER`, `NOBYPASSRLS`, `NOCREATEDB`, `NOCREATEROLE`, `NOREPLICATION`, `INHERIT`. |
+| Runtime memberships | Member of `image_automl_api` and `image_automl_api_write`; both inherit. |
+| Effective access | 18 public application tables selectable through inherited application-role grants; no direct runtime table grants. |
+| RLS | 18 of 19 public tables have RLS enabled. The only exception is `alembic_version`. |
+
+### Application role switching
+
+`SET LOCAL ROLE image_automl_api` and `SET LOCAL ROLE image_automl_api_write` both fail with the sanitized error `permission denied to set role`. Read-only predicates show membership and inheritance are present, but `pg_auth_members.set_option=false` for both memberships. The minimum correction is to grant the SET membership option for these two existing roles to `clasviora_runtime`; this requires explicit owner/database-admin approval and was not executed. The runtime connection must not be considered fully verified for the application's current transaction-scoped role-switch implementation until that correction is approved and retested.
+
+### RLS discrepancy assessment
+
+The table without RLS is `public.alembic_version`, the standard Alembic migration bookkeeping table. It does not store user or application records, is not referenced by the public API, and has no grants to `clasviora_runtime`, `image_automl_api` or `image_automl_api_write`. Enabling RLS is not necessary for this bookkeeping table under the current access model; the application-data tables remain RLS-enabled. This conclusion is based on catalog/source inspection and read-only metadata, not a migration.
+
+### Separation and API checks
+
+The runtime connection uses `clasviora_runtime.jogcujhagdmahutqfpyi`; the separate migration connection uses its authorized `postgres.<project-ref>` identity. Their configured values are distinct, and the API loader reads `DATABASE_URL` for runtime access rather than falling back to `MIGRATION_DATABASE_URL`. `.env` remains Git-ignored. A local API instance on port 8001 returned HTTP 200 for `/health`, HTTP 401 for `/api/v1/profile`, and HTTP 401 for `/api/v1/projects`; it was stopped after verification.
+
+Fresh existing security/API tests remain: 46 passed, 7 skipped, 3 warnings; focused auth tests 5 passed. No hosted application data or authentication operation was performed.
+
+## Module 04 email verification callback diagnosis and correction — 19 December 2026
+
+### Root cause
+
+The live confirmation email and Supabase acceptance were successful. Source inspection identified the user-experience defect in `apps/web/src/app/auth/callback/route.ts`: after exchanging the confirmation code/token hash and confirming `email_confirmed_at`, the route immediately redirected to `/login?state=verified`. The verification page only rendered an invalid-link state and had no success state. The callback also returned before applying pending cookies, consistent with the existing safety decision not to silently sign a cross-browser confirmation link into the recipient's account. Repeated or consumed links continued to use the invalid-link redirect. No evidence indicated a Resend delivery failure, duplicate application request, or token consumption by the application; the observed failure was the callback/UI state design.
+
+### Correction
+
+- Added `verification-cookie.ts`, a signed, user-bound, ten-minute HttpOnly marker using the existing server-only recovery signing secret.
+- Successful email callbacks now redirect to `/verify-email?state=verified&next=...` only after Supabase verification succeeds and set the signed marker.
+- Existing authenticated sessions may continue to a validated internal destination; cross-browser confirmation links do not silently establish a new session and offer Continue to Login instead.
+- The Verify Email page validates the signed marker server-side and, when applicable, matches it to the authenticated user before offering Dashboard continuation. A URL-only `state=verified` value cannot produce the success screen.
+- Invalid, expired, consumed and duplicate callback requests retain the invalid-link path. Safe internal redirect validation remains enforced.
+- Added a VIORA `Email verified` success event. Existing error mutation handling and resend cooldown/generic eligibility feedback remain intact.
+
+### Fresh verification
+
+| Check | Result |
+| --- | --- |
+| Frontend unit/contract tests | 10 passed, 0 failed, including signed verification-marker validity and fail-closed tests. |
+| ESLint | Passed. |
+| TypeScript | Passed. |
+| Production build | Passed. |
+| Existing authentication Playwright tests | 3 passed, 0 failed. |
+| Local signed-marker browser smoke | Valid marker without a session showed success and Continue to Login; unsigned `state=verified` showed no success and remained on Verify Email. |
+| Live end-to-end confirmation | Not rerun; no additional email or hosted confirmation attempt was authorized. |
+
+The previous live result remains evidence that SMTP, email receipt and Supabase confirmation worked. A fresh authorized confirmation-link test is still required to verify the complete corrected hosted path, including the actual template URL, token exchange and browser cookie behavior. No Supabase or Resend settings were changed.
+
+### Manual final verification
+
+1. Use the already received confirmation email or request one only with owner approval.
+2. Open the link once in the intended browser.
+3. Confirm `Email verified successfully!` appears.
+4. If that browser already had the authenticated session, confirm Continue to Dashboard stays on the validated internal dashboard path; otherwise confirm Continue to Login appears and no account is opened automatically.
+5. Open the same link again and confirm the invalid/consumed-link state appears without a session or dashboard access.
+
+Updated authentication documentation: `README.md` and `docs/auth_contract.md`. Modified implementation/test files: `apps/web/src/app/auth/callback/route.ts`, `apps/web/src/app/verify-email/page.tsx`, `apps/web/src/components/auth/verify-panel.tsx`, `apps/web/src/lib/auth/verification-cookie.ts`, `apps/web/tests/verification-cookie.test.mjs`, `apps/web/tests/auth.browser.test.mjs`, `apps/web/package.json`, and this record.
+
+## Module 04 controlled SMTP resend verification — 19 December 2026 UTC
+
+Scope: one owner-authorized verification-email resend to the previously recorded unconfirmed test account. No registration, password reset, account deletion, SMTP configuration change, API-key change, repeated attempt, commit, push or deployment was performed.
+
+- The existing local Next.js application was already running at `http://127.0.0.1:3000`; `/register` returned HTTP 200 with the registration form.
+- Read-only Supabase Auth settings returned HTTP 200: signup enabled, email enabled, confirmation required, and Google enabled.
+- Source inspection confirmed registration uses `auth.auth.signUp` with an internal `/auth/callback?type=email&next=/dashboard` redirect, while verification resend uses `auth.auth.resend({ type: "signup", email, options: { emailRedirectTo } })`.
+- The recorded owner-authorized recipient was `dwivedichanchal1@gmail.com`. Historical controlled signup evidence showed the account existed but remained unconfirmed, so resend was selected; no fresh registration was attempted.
+- Exactly one actual application resend request was made at `2026-12-19T01:24:49.327Z` UTC. Sanitized request details: `POST /auth/v1/resend`, type `signup`, recipient domain `gmail.com` with the address masked.
+- Supabase response: HTTP 200, accepted, no returned error/error code/message. The UI displayed the neutral eligibility message: `If this address is eligible, a new link may arrive. Please wait at least a minute before retrying.`
+- This proves the application requested delivery and Supabase accepted the resend. It does not prove SMTP handoff, Resend acceptance, inbox delivery, spam placement, or link usability.
+
+Required owner confirmation: inspect Supabase Auth Logs and Resend Email Activity for the recorded UTC timestamp and recipient, then confirm whether Resend accepted the message and whether it arrived in inbox/spam. No further resend should be attempted during this verification.
+
+## Module 04 restricted database role correction attempt — 20 December 2026
+
+Scope: read-only pre-change inspection and the owner-authorized attempt to enable `SET TRUE` on the two existing `clasviora_runtime` memberships. No alternative credentials, privilege escalation, role changes, grants, migrations, data changes, users, emails, commits or deployments were used.
+
+### Pre-change state
+
+PostgreSQL server version is `17.12`. The migration connection identity was non-superuser `postgres` with `CREATEROLE` enabled. Existing memberships were:
+
+| Member | Granted role | Grantor | ADMIN | INHERIT | SET |
+| --- | --- | --- | --- | --- | --- |
+| `clasviora_runtime` | `image_automl_api` | `postgres` | false | true | false |
+| `clasviora_runtime` | `image_automl_api_write` | `postgres` | false | true | false |
+
+The target roles remain `NOLOGIN`, `NOSUPERUSER` and `NOBYPASSRLS`; the runtime role remains `LOGIN`, `NOSUPERUSER`, `NOBYPASSRLS`, `NOCREATEDB`, `NOCREATEROLE` and `NOREPLICATION`.
+
+### Authorized correction result
+
+The exact authorized command was attempted for `image_automl_api`:
+
+`GRANT image_automl_api TO clasviora_runtime WITH SET TRUE`
+
+PostgreSQL rejected it before any change:
+
+`permission denied to grant role "image_automl_api"`
+
+`Only roles with the ADMIN option on role "image_automl_api" may grant this role.`
+
+The second authorized grant was not attempted after the first failed. No membership option changed. The minimum owner action is to provide an explicitly authorized role-admin/database-admin execution of both exact `WITH SET TRUE` grants, without ADMIN OPTION, additional privileges, role creation, or permission escalation. The current migration identity cannot perform this correction.
+
+### Verification status after the blocked attempt
+
+Successful scoped role-switch, pool-isolation, and post-correction privilege checks were not claimed because the correction was not applied. The previously verified runtime identity and RLS findings remain unchanged: runtime connects as `clasviora_runtime`, `alembic_version` is the only non-RLS public table and has no runtime/application grants, and application-data RLS remains enabled on 18 tables. Fresh regression tests were not rerun after the blocked database change because no database state changed; the prior recorded API and Playwright results remain historical evidence.
+
+## Module 04 post-correction database security verification — 20 December 2026
+
+Scope: independently verified the owner-applied `SET TRUE` membership correction using the existing runtime and migration connections. No additional permissions, roles, passwords, migrations, hosted users, application data, emails, commits or deployments were changed.
+
+### Saved membership and runtime switching
+
+Both memberships now independently verify as `ADMIN=false`, `INHERIT=true`, `SET=true`, with grantor `postgres`:
+
+| Member | Granted role | Result |
+| --- | --- | --- |
+| `clasviora_runtime` | `image_automl_api` | Corrected and verified. |
+| `clasviora_runtime` | `image_automl_api_write` | Corrected and verified. |
+
+The restricted runtime connection passed `SELECT 1` and connected as `current_user=clasviora_runtime`, `session_user=clasviora_runtime`. Within rolled-back transactions, `SET LOCAL ROLE image_automl_api` and `SET LOCAL ROLE image_automl_api_write` both succeeded; each showed the requested role as `current_user` while preserving `session_user=clasviora_runtime`. Rollback restored the runtime identity after each scope. A subsequent pooled connection also returned the runtime identity, with no role leakage. `SET LOCAL ROLE postgres` was rejected with `permission denied to set role "postgres"`.
+
+### Least privilege and inherited permissions
+
+The runtime remains `NOSUPERUSER`, `NOBYPASSRLS`, `NOCREATEDB`, `NOCREATEROLE`, `NOREPLICATION` and `INHERIT`. Application roles remain `NOLOGIN`, `NOSUPERUSER` and `NOBYPASSRLS`. Runtime and migration credentials remain separate, and `.env` remains excluded from Git.
+
+Effective table privilege counts across the 18 application tables were: runtime `SELECT=18, INSERT=10, UPDATE=0, DELETE=1`; read role `SELECT=18, INSERT=0, UPDATE=0, DELETE=0`; write role `SELECT=16, INSERT=10, UPDATE=0, DELETE=1` (updates are column-scoped grants). The runtime's `INHERIT=true` therefore provides inherited write capabilities before an explicit role switch. The API's transaction helper immediately scopes every connection to the read or write role, so application-level separation is meaningful, but a defense-in-depth hardening option would be `NOINHERIT` for the runtime login. That is an additional permission change and was not performed.
+
+### RLS and hosted checks
+
+Fresh hosted metadata verified 18 RLS-enabled application tables, 66 policies across 18 tables, migration revision `20261218_0011`, and zero PUBLIC table grants. `public.alembic_version` remained inaccessible to runtime, read and write roles. With no `app.verified_user_id` context, both scoped roles returned zero rows for `profiles` and `projects`; no protected records were exposed. Owner-scoped two-user isolation was not claimed because no hosted test users were created. Isolated two-user PostgreSQL tests remain gated by the disposable `TEST_DATABASE_URL` prerequisite.
+
+### Fresh regression tests and skipped tests
+
+`python -m pytest tests -q -rs -p no:cacheprovider --basetemp <workspace temp>`: 46 passed, 7 skipped, 3 warnings. The seven skips are:
+
+- `test_dashboard_postgres.py:30` and `:70` (2): require `TEST_DATABASE_URL` for disposable Postgres integration; not executable against hosted data under this task.
+- `test_lifecycle.py:82` (1): requires `TEST_DATABASE_URL` for a disposable migrated database; not executable without that isolated prerequisite.
+- `test_profile_postgres.py:21` (2): require `TEST_DATABASE_URL` for disposable Postgres integration; not executable without the isolated database.
+- `test_wizard_postgres.py:80` (1): requires `TEST_DATABASE_URL` for a disposable migrated database; not executable without that isolated prerequisite.
+
+The skips do not block local authentication baseline completion, but controlled two-user/RLS integration remains a Module 04 launch dependency. Fresh authentication Playwright tests passed 3/3. Fresh API checks returned `/health` 200, `/api/v1/profile` 401, and `/api/v1/projects` 401.
+
+### Provisioning documentation and remaining blockers
+
+Provisioning instructions were updated in `README.md`, `docs/auth_contract.md`, and `apps/api/.env.example` to require both existing `WITH SET TRUE` grants without `ADMIN OPTION`. No migration is required for this membership-only correction. Remaining blockers are controlled two-user hosted isolation, live email/SMTP verification, and the broader owner-approved authentication launch checks. Database security approval is recommended for the corrected role-switch baseline, with the `NOINHERIT` hardening option and two-user isolation tracked separately.
