@@ -99,7 +99,7 @@ def test_disposable_postgres_lifecycle_ownership_and_truthful_cancel():
         pytest.skip("Set TEST_DATABASE_URL to a disposable migrated Postgres database")
     settings = Settings(database_url=url)
     project_id, job_id = uuid4(), uuid4()
-    engine = create_engine(url)
+    engine = create_engine(os.getenv("TEST_DATABASE_ADMIN_URL", url))
     with engine.begin() as connection:
         connection.execute(text("INSERT INTO public.projects (id, owner_id, name, status) VALUES (:id, :owner, 'Lifecycle project', 'queued')"),
                            {"id": project_id, "owner": USER})
@@ -118,8 +118,19 @@ def test_disposable_postgres_lifecycle_ownership_and_truthful_cancel():
             rename_project(settings, USER, project_id, name="Rename during work", expected_revision=1)
         assert active.value.status_code == 409
         with engine.begin() as connection:
-            connection.execute(text("UPDATE public.processing_jobs SET status = 'failed', stage = 'failed' WHERE id = :id"), {"id": job_id})
-            connection.execute(text("UPDATE public.projects SET status = 'failed' WHERE id = :id"), {"id": project_id})
+            connection.execute(text("SET LOCAL ROLE image_automl_worker"))
+            connection.execute(text("SELECT set_config('app.worker_project_id', :project_id, true)"),
+                               {"project_id": str(project_id)})
+            connection.execute(text("SELECT set_config('app.worker_job_id', :job_id, true)"),
+                               {"job_id": str(job_id)})
+            connection.execute(text("UPDATE public.processing_jobs SET status = 'processing', stage = 'processing' WHERE id = :id"),
+                               {"id": job_id})
+            connection.execute(text("UPDATE public.projects SET status = 'processing' WHERE id = :id"),
+                               {"id": project_id})
+            connection.execute(text("UPDATE public.processing_jobs SET status = 'failed', stage = 'failed' WHERE id = :id"),
+                               {"id": job_id})
+            connection.execute(text("UPDATE public.projects SET status = 'failed' WHERE id = :id"),
+                               {"id": project_id})
         renamed = rename_project(settings, USER, project_id, name="  Renamed  project ", expected_revision=1)
         assert renamed["name"] == "Renamed project" and renamed["revision"] == 2
         assert request_deletion(settings, USER, project_id, expected_revision=2)["state"] == "cleanup_pending"

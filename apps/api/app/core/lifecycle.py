@@ -18,7 +18,7 @@ def rename_project(settings: Settings, user_id: UUID, project_id: UUID, *,
     with user_connection(settings, user_id, write=True) as connection:
         row = connection.execute(text("""
             SELECT id, name, status, revision FROM public.projects
-            WHERE id = :id AND owner_id = :user_id FOR UPDATE
+            WHERE id = :id AND owner_id = :user_id
         """), {"id": project_id, "user_id": user_id}).mappings().one_or_none()
         if row is None:
             raise HTTPException(status_code=404, detail="Project not found")
@@ -29,8 +29,13 @@ def rename_project(settings: Settings, user_id: UUID, project_id: UUID, *,
         if row["name"] != clean:
             connection.execute(text("""
                 UPDATE public.projects SET name = :name, revision = revision + 1, updated_at = now()
-                WHERE id = :id AND owner_id = :user_id
-            """), {"name": clean, "id": project_id, "user_id": user_id})
+                WHERE id = :id AND owner_id = :user_id AND revision = :revision
+            """), {"name": clean, "id": project_id, "user_id": user_id, "revision": expected_revision})
+            if connection.execute(text("""
+                SELECT 1 FROM public.projects
+                WHERE id = :id AND owner_id = :user_id AND revision = :revision
+            """), {"id": project_id, "user_id": user_id, "revision": expected_revision + 1}).scalar_one_or_none() is None:
+                raise HTTPException(status_code=409, detail="Project changed elsewhere. Reload before saving")
         return {"id": project_id, "name": clean,
                 "revision": expected_revision + int(row["name"] != clean)}
 
@@ -76,7 +81,7 @@ def request_deletion(settings: Settings, user_id: UUID, project_id: UUID,
     with user_connection(settings, user_id, write=True) as connection:
         row = connection.execute(text("""
             SELECT name, status, revision FROM public.projects
-            WHERE id = :id AND owner_id = :user_id FOR UPDATE
+            WHERE id = :id AND owner_id = :user_id
         """), {"id": project_id, "user_id": user_id}).mappings().one_or_none()
         if row is None:
             raise HTTPException(status_code=404, detail="Project not found")
@@ -86,8 +91,8 @@ def request_deletion(settings: Settings, user_id: UUID, project_id: UUID,
             raise HTTPException(status_code=409, detail="Cancel processing before deleting the project")
         connection.execute(text("""
             UPDATE public.projects SET deleted_at = now(), revision = revision + 1,
-                updated_at = now() WHERE id = :id AND owner_id = :user_id
-        """), {"id": project_id, "user_id": user_id})
+                updated_at = now() WHERE id = :id AND owner_id = :user_id AND revision = :revision
+        """), {"id": project_id, "user_id": user_id, "revision": expected_revision})
     # The tombstone blocks reads immediately; private file cleanup is a worker task.
     return {"project_id": project_id, "state": "cleanup_pending"}
 

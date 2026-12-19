@@ -5,6 +5,8 @@ import { Illustration } from "@/components/illustration";
 import { HeroMedia } from "@/components/hero-media";
 import { architectures, workflow } from "@/lib/site-data";
 
+const demoVideoUrl = process.env.NEXT_PUBLIC_DEMO_VIDEO_URL?.trim() ?? "";
+
 const features: { icon: LucideIcon; title: string; copy: string; illustration: string }[] = [
   { icon: BrainCircuit, title: "Intelligent Project Creation", copy: "Turn your ideas into AI-ready projects. Simply define what you want to classify and let intelligent automation handle the complexity.", illustration: "/illustrations/ai-analyzing-project.svg" },
   { icon: Images, title: "Automated Dataset Preparation", copy: "From finding relevant images to cleaning and organizing them, your dataset is prepared automatically.", illustration: "/illustrations/preparing-dataset.svg" },
@@ -28,7 +30,7 @@ const faqs = [
 ] as const;
 
 export function HomeHero() {
-  return <section id="home" className="hero hero-video-section section-anchor"><div className="container"><HeroMedia /></div><div className="container hero-video-actions"><div><p className="hero-eyebrow">AI-Powered Image Classification</p><h1>Build Intelligence. Not Code.</h1><p>Turn your ideas into powerful image classification models without writing a single line of machine learning code. Let AI collect, prepare, train, evaluate and compare models — all in one intelligent platform.</p><div className="hero-actions"><Button asChild><Link href="/register">Get Started <ArrowRight size={17} aria-hidden="true" /></Link></Button><Button asChild variant="outline"><Link href="#demo">Watch Demo</Link></Button></div><p className="hero-supporting">No-Code <span aria-hidden="true">•</span> Automated Datasets <span aria-hidden="true">•</span> 5 Model Architectures</p></div></div></section>;
+  return <section id="home" className="hero hero-video-section section-anchor"><div className="container"><HeroMedia text="CLASVIORA" /></div><div className="container hero-video-actions"><div><p className="hero-eyebrow">AI-Powered Image Classification</p><h1>Build Intelligence. Not Code.</h1><p>Turn your ideas into powerful image classification models without writing a single line of machine learning code. Let AI collect, prepare, train, evaluate and compare models — all in one intelligent platform.</p><div className="hero-actions"><Button asChild><Link href="/register">Get Started <ArrowRight size={17} aria-hidden="true" /></Link></Button><Button asChild variant="outline"><Link href="#demo">Watch Demo</Link></Button></div><p className="hero-supporting">No-Code <span aria-hidden="true">•</span> Automated Datasets <span aria-hidden="true">•</span> 5 Model Architectures</p></div></div></section>;
 }
 
 export function FeaturesSection() {
@@ -49,5 +51,5 @@ export function FaqSection() {
 }
 
 export function FinalCta() {
-  return <section id="demo" className="section final-cta section-anchor"><div className="container cta-inner"><div className="cta-copy"><h2>Build Intelligence. Not Code.</h2><p>Start creating your first image classification project.</p><Button asChild><Link href="/register">Get Started <ArrowRight size={17} aria-hidden="true" /></Link></Button></div><div className="cta-demo"><video className="cta-demo-video" controls preload="metadata" playsInline><source src="/media/hero-section.mp4" />Your browser does not support embedded video.</video></div></div></section>;
+  return <section id="demo" className="section final-cta section-anchor"><div className="container cta-inner"><div className="cta-copy"><h2>Build Intelligence. Not Code.</h2><p>Start creating your first image classification project.</p><Button asChild><Link href="/register">Get Started <ArrowRight size={17} aria-hidden="true" /></Link></Button></div><div className="cta-demo">{demoVideoUrl ? <video className="cta-demo-video" controls preload="metadata" playsInline><source src={demoVideoUrl} /></video> : <div className="cta-demo-empty" aria-hidden="true" />}</div></div></section>;
 }

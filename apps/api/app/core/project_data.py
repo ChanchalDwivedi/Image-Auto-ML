@@ -12,6 +12,12 @@ from app.core.database import user_connection
 _SORT = {"created_at": "p.created_at", "updated_at": "p.updated_at", "name": "p.name", "status": "p.status"}
 _BASE = """
     SELECT p.id, p.name, p.status, p.created_at, p.updated_at,
+           p.selected_architectures AS architectures,
+           (SELECT count(*) FROM public.project_classes c WHERE c.project_id = p.id) AS class_count
+    FROM public.projects p
+"""
+_DETAIL = """
+    SELECT p.id, p.name, p.status, p.created_at, p.updated_at,
            p.revision, p.input_version, p.selected_architectures AS architectures,
            (SELECT count(*) FROM public.project_classes c WHERE c.project_id = p.id) AS class_count
     FROM public.projects p
@@ -39,7 +45,7 @@ def list_own_projects(settings: Settings, user_id: UUID, *, search: str, status:
 
 def read_own_project(settings: Settings, user_id: UUID, project_id: UUID) -> dict[str, object]:
     with user_connection(settings, user_id) as connection:
-        project = connection.execute(text(f"{_BASE} WHERE p.id = :project_id AND p.owner_id = :user_id"),
+        project = connection.execute(text(f"{_DETAIL} WHERE p.id = :project_id AND p.owner_id = :user_id"),
                                      {"project_id": project_id, "user_id": user_id}).mappings().one_or_none()
         if project is None:
             raise HTTPException(status_code=404, detail="Project not found")

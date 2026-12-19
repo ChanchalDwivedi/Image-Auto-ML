@@ -33,6 +33,23 @@ def user_connection(settings: Settings, user_id: UUID, *, write: bool = False) -
         raise HTTPException(status_code=503, detail="Data service unavailable") from None
 
 
+@contextmanager
+def worker_connection(database_url: str, project_id: UUID, job_id: UUID) -> Iterator[Connection]:
+    """Run one worker transaction under the database-provisioned worker role.
+
+    The URL must identify the separately provisioned worker login. It is never
+    derived from the API or migration URL. The role switch and scoped settings
+    are transaction-local so a pooled connection cannot retain job context.
+    """
+    if not database_url:
+        raise RuntimeError("worker database is not configured")
+    with get_engine(database_url).begin() as connection:
+        connection.execute(text("SET LOCAL ROLE image_automl_worker"))
+        connection.execute(text("SELECT set_config('app.worker_project_id', :value, true)"), {"value": str(project_id)})
+        connection.execute(text("SELECT set_config('app.worker_job_id', :value, true)"), {"value": str(job_id)})
+        yield connection
+
+
 def read_own_profile(settings: Settings, user_id: UUID) -> dict[str, object]:
     with user_connection(settings, user_id) as connection:
             row = connection.execute(

@@ -12,7 +12,7 @@ class UnsafeRemoteURL(ValueError):
 
 def validate_remote_url(value: str, *, allowed_hosts: set[str] | None = None) -> str:
     parsed = urlsplit(value.strip())
-    if parsed.scheme != "https" or parsed.username or parsed.password or parsed.fragment or not parsed.hostname:
+    if parsed.scheme != "https" or parsed.username or parsed.password or parsed.fragment or parsed.port or not parsed.hostname:
         raise UnsafeRemoteURL("Only credential-free HTTPS URLs are accepted")
     host = parsed.hostname.casefold().rstrip(".")
     if allowed_hosts is not None and host not in {item.casefold().rstrip(".") for item in allowed_hosts}:

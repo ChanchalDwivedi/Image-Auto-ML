@@ -1101,3 +1101,167 @@ Installed direct dependencies: `opencv-python-headless==5.1.0.95`, `ImageHash==5
 `pip check` passed. Synthetic smoke tests passed for OpenCV image conversion, Pillow/OpenCV interoperability, ImageHash perceptual hashing, Pandas statistics, scikit-learn splitting/accuracy, OpenCLIP `ViT-B-32` configuration discovery, FastAPI, Celery and Redis imports. Torch remained `2.9.1+cpu`, Torchvision remained `0.24.1+cpu`, NumPy remained `2.5.5`, and CUDA remained unavailable. OpenCLIP was imported without initializing a model or downloading pretrained weights. The D: pip cache contains approximately 0.12 GB; the installed footprint of the five direct packages and their newly installed transitive packages is approximately 428.1 MB by package RECORD-file summation.
 
 The dependency declarations were updated in `apps/api/pyproject.toml` under the existing `ml` optional extra. Linux worker installation remains to be verified separately; Windows wheel success does not establish Linux container compatibility. Dataset/provider requests, model weights, training, Valkey and worker execution remain intentionally deferred.
+
+## Module 07A local Valkey and disposable PostgreSQL — 21 December 2026
+
+Added `infra/docker-compose.local.yml` for the bounded local service stack. The exact pulled image references were `valkey/valkey:8.1.13-alpine` (`linux/amd64`, digest `sha256:bed06242130285d540e3ab29a3a4128b72a05aeef0753d89320d5c1bd9a3998f`, local image size 61,774,154 bytes) and `postgres:17.12-alpine3.25` (`linux/amd64`, digest `sha256:84962f84a57fd2e6333de040999ad81cb6497e10bbf428579955fec06c5db325`, local image size 438,708,164 bytes). Both are official upstream images; no ML image was pulled. Docker data remains on the D: Docker Desktop store.
+
+The Compose file binds Valkey to `127.0.0.1:6380` because the preferred host port 6379 was occupied by an existing native `redis-server` process. PostgreSQL binds to `127.0.0.1:5433`. Valkey has a 256 MB container limit, 192 MB internal maxmemory, `noeviction`, AOF persistence and a health check. PostgreSQL has a 512 MB container limit and a health check. Both use `restart: no` and named Docker-managed volumes. Local credentials were generated into ignored `infra/local/.env.local`; only local service URLs were added to ignored `apps/api/.env`. No secret values were recorded here.
+
+At the resource check, Valkey used approximately 3.6 MiB of its 256 MiB limit and PostgreSQL approximately 48.4 MiB of its 512 MiB limit. Host capacity was approximately 35.38 GB free on C: and 258.58 GB free on D:.
+
+Compose validation passed. Both containers reached healthy status. Authenticated Valkey `PING` passed; an unauthenticated Valkey request was rejected. Python Redis connectivity passed. Celery broker connection and Redis result-backend read passed without submitting a task. PostgreSQL authenticated connectivity passed against database `clasviora_test`, server major version 17, and the explicit destination was verified as loopback before migrations. No hosted database was contacted or mutated.
+
+The existing bootstrap and Alembic migration reached revision `20261218_0011`. The existing `postgres_rls.sql` fixture reported `RLS PASS`; `test_profile_postgres.py` passed 2/2. The existing `postgres_projects_rls.sql` fixture reported its project RLS pass, but `test_dashboard_postgres.py` reported 1 passed and 2 failed because `dashboard_summary` currently returns `revision` and `input_version` fields rejected by `DashboardSummaryResponse`. This is an existing application/schema contract issue, not a service connectivity failure.
+
+On a clean disposable reset, `test_wizard_postgres.py` and `test_lifecycle.py` passed 5/5. The existing `postgres_wizard_rls.sql` fixture separately reported `status transition unexpectedly allowed`; that security-fixture assertion remains unresolved and was not weakened. The focused non-hosted regression command covering auth, profile, data security, AI analysis, wizard schemas and ML registry passed 29 tests with one existing pytest cache-permission warning. No processing task, provider request, image collection or model training was performed. No Valkey or PostgreSQL container is running after verification; both named volumes were preserved.
+
+Remaining local limitations are the dashboard response-model mismatch, the wizard RLS fixture status-transition failure, unavailable disposable-Postgres test idempotence after cluster-role reuse, and unverified Linux worker-container compatibility. Hosted Supabase isolation remains distinct from these local checks.
+
+## Module 07A database integration and security regression correction — 21 December 2026
+
+Source inspection identified two regressions. Project list/summary queries selected `revision` and `input_version`, while their public response models intentionally forbid those lifecycle fields; project detail legitimately retains them. The wizard status policy admitted writes without a database transition guard, so an API writer could attempt an arbitrary status unless the application path prevented it. The existing SQL fixture also expected the legitimate `draft -> queued` admission to fail, which conflicted with the approved processing contract.
+
+Implemented the smallest scoped correction: `project_data.py` now uses a list/summary projection without lifecycle fields and a detail projection with them; migration `20261218_0012_status_transition_guard.py` adds the forward status-transition trigger, narrows API admission to `draft|failed|cancelled -> queued`, and adds the restricted `image_automl_worker` policies required for the approved worker transitions. `processing.py` locks only the job row in joined transition queries. Lifecycle rename/deletion reads no longer use an UPDATE lock that can disappear under the queued-row policy; their writes remain revision-guarded. The wizard SQL fixture now proves API invalid-transition denial, valid API admission, worker transitions, worker invalid-transition denial and cross-owner isolation. The lifecycle fixture uses the worker role for its simulated processing completion rather than bypassing the new guard.
+
+Verification after the correction:
+
+| Command or check | Result |
+|---|---|
+| `apps/api/.venv/Scripts/python.exe -m py_compile ...` for changed Python/migration/test files | Exit 0 |
+| Focused dashboard, wizard schema, lifecycle and disposable wizard tests | `10 passed, 2 skipped, 1 existing pytest cache-permission warning` |
+| `test_wizard_postgres.py` plus `test_lifecycle.py` with the disposable local database | `5 passed, 1 existing pytest cache-permission warning` |
+| `postgres_wizard_rls.sql` on the disposable local database | Exit 0: `WIZARD RLS PASS: ownership, API admission, worker transitions, invalid transition denial, class isolation` |
+| Focused auth/profile/data-security/AI-analysis/wizard-schema/ML-registry/dashboard/lifecycle regression suite | `36 passed, 1 skipped, 1 existing pytest cache-permission warning` |
+
+These are local disposable-database and source-level results; no hosted Supabase database, user account, provider, worker task, model training or deployment was used. The migration is not applied to hosted Supabase. The warning is a local Windows permission warning for the existing `apps/api/.pytest_cache` directory and did not fail a test. Final loopback checks found no listeners on the disposable PostgreSQL port `5433` or Valkey port `6380`; no local service remained active.
+## Module 07A worker infrastructure and ML runtime readiness — 19 December 2026
+
+Added infra/worker.Dockerfile, infra/worker-requirements.txt, the profile-gated worker service in infra/docker-compose.local.yml, private storage helpers in apps/api/app/core/storage.py, and the harmless image_automl.worker_diagnostic task. Added apps/api/tests/test_storage.py and safe environment/documentation entries. The worker uses official python:3.12.14-slim-bookworm, installs Torch/Torchvision from the CPU-only PyTorch index, runs as UID/GID 10001, uses Celery concurrency 1, a 2.00 CPU limit, a 1.5 GiB memory limit, and has no published ports. The bind-mounted local storage root is on D: and is excluded from Git.
+
+Measured local results:
+
+| Check | Result |
+|---|---|
+| Worker image build | Passed. clasviora-worker:local built successfully; final image size was approximately 2.30 GB. Docker build used approximately 184 MB CPU Torch plus approved binary wheels; no CUDA package was installed. |
+| Container identity and imports | Passed: UID 10001; torch==2.9.1+cpu; torchvision==0.24.1+cpu; celery==5.6.0; redis==7.1.0; open_clip_torch==4.3.0. torch.cuda.is_available() was False. |
+| Compose runtime limits | Passed: 2,000,000,000 NanoCPUs and 1,610,612,736 bytes (1.5 GiB) memory. No published worker ports. |
+| Worker startup and broker | Passed: Celery ready, authenticated Valkey connection established, inspect ping returned pong. |
+| Harmless diagnostic task | Passed: image_automl.worker_diagnostic returned status=ok, confirmed CPU-only Torch and private storage, and removed its temporary probe. No processing task was submitted. |
+| Local database identity | Passed read-only connectivity to disposable PostgreSQL; current identity was clasviora_test in clasviora_test, not a migration identity. Hosted database was not contacted. |
+| Storage contract | Passed: private D: layout created for tmp, datasets, manifests, models/openclip and artifacts; UUID-scoped project/job paths and traversal rejection tests passed (2 passed, one existing pytest cache-permission warning). |
+| Package integrity | Passed: container pip check reported no broken requirements. |
+
+The proposed first OpenCLIP checkpoint is laion/CLIP-ViT-B-32-laion2B-s34B-b79K, loaded through OpenCLIP ViT-B-32/Hugging Face hub. The official OpenCLIP documentation identifies that model family and the Hugging Face model card identifies MIT licensing, a 224x224 ViT-B/32 model, and its research/out-of-scope deployment limitations. A metadata-only HEAD request measured open_clip_pytorch_model.bin at 605,219,813 bytes and returned the source ETag "ad1203a17ef4d53b418cec05d433c59f2be4d0f25c985da5b66bb64d01ee0a1e". No weights were downloaded. Owner approval is required before downloading this checkpoint to models/openclip and running the requested batch-size-4 CPU benchmark.
+
+Hosted migration status remains intentionally unverified and unapplied. The exact procedure is: confirm the hosted target and backup, verify the migration role has transactional DDL/policy/trigger/role privileges, run alembic upgrade head against the explicitly approved hosted migration URL, verify alembic_version=20261218_0012, inspect the trigger/policies/worker role, run the hosted two-user isolation checks, and retain the downgrade migration as the recovery procedure. The migration takes normal table/role/policy DDL locks and should be applied during a low-traffic window; no hosted user records are changed. Explicit owner approval is required before any hosted connection or migration.
+
+Local worker containers were stopped after verification with Compose; named local Valkey/PostgreSQL volumes were preserved. The worker is locally ready for controlled development diagnostics, but production worker authorization, hosted role compatibility, real dataset downloads, OpenCLIP relevance calibration, and model training remain unverified or deferred.
+## Module 07 real collection preparation and OpenCLIP runtime — 19 December 2026
+
+The owner approved exactly one OpenCLIP checkpoint for local development: laion/CLIP-ViT-B-32-laion2B-s34B-b79K, architecture ViT-B-32. The official OpenCLIP registry points to the LAION Hugging Face repository; the model card identifies MIT licensing but limits the model to research-oriented use and warns that deployed or unconstrained use is out of scope without thorough in-domain testing. Only the safe-tensor file open_clip_model.safetensors was downloaded to the ignored private D: storage path .local/clasviora-storage/models/openclip. Its measured size is 605,143,316 bytes and its SHA-256 is AC4F8C4B88AF6D963118CBF40AD93176D092ABBEDFCB752601AE1866352656E6, matching the published source ETag. No other checkpoint or training weight was downloaded.
+
+Synthetic CPU benchmark results with torch==2.9.1+cpu, four Torch threads and no CUDA:
+
+| Measurement | Result |
+|---|---|
+| Model initialization | 1.737 seconds |
+| Peak working set | 1,545,719,808 bytes (approximately 1.44 GiB) |
+| Batch 1 | 0.2099 seconds; output [1, 2]; finite |
+| Batch 2 | 0.3258 seconds; output [2, 2]; finite |
+| Batch 4 | 0.4894 seconds; output [4, 2]; finite |
+| CPU utilization estimate | 14.9%, 15.6% and 33.5% of four threads for batches 1, 2 and 4 |
+
+The measured peak remained below the current 1.5 GiB worker limit, but headroom is narrow. The limit was not increased. This is a local synthetic benchmark only and does not approve production use of the model.
+
+Implemented provider and retrieval preparation without live collection. Wikimedia Commons and Openverse adapters use bounded class queries, capped pagination, transient retry handling and normalized source identifiers, URLs, creators, license names/versions/URLs, attribution and raw provider metadata snapshots. Automated collection accepts CC0/public-domain material only; CC BY remains review-gated and is not collected automatically. Secure retrieval validates HTTPS URLs, rejects credentials/explicit ports/private or special-use addresses, rechecks DNS per hop, validates redirects, limits response bytes and pixels, verifies image signatures and Pillow decoding, hashes content, writes only UUID-scoped private storage, persists manifests and removes failed temporary files. No provider request was made.
+
+The disposable worker authorization fixture passed: WIZARD RLS PASS: ownership, API admission, worker transitions, invalid transition denial, worker least privilege, class isolation. The worker role was confirmed NOLOGIN, NOSUPERUSER, NOBYPASSRLS, NOCREATEDB and NOCREATEROLE, with bounded status/updated_at column privileges and event insertion only. No hosted credentials, hosted grants or hosted records were changed.
+
+The focused regression suite covering auth, profile, data security, AI analysis, wizard schemas, ML registry, dashboard, lifecycle, storage and provider/retrieval behavior passed 44 tests with 1 existing pytest cache-permission warning. Provider tests used mocked responses and synthetic images. No real image-provider collection, project job, dataset download or model training was performed.
+
+The first real Cat-vs-Dog demonstration remains approval-gated. Proposed bounded run: 10 eligible images per class, maximum 2 provider requests per class per provider, one page per request, 12 MiB per image, 25 million pixels per image, and private storage only. Owner approval is required before making live Wikimedia Commons or Openverse requests. Hosted migration 20261218_0012 also remains unapplied pending separate owner approval and hosted preflight confirmation.
+
+## Module 07 reusable dataset pipeline integration — 21 December 2026
+
+Implemented the bounded reusable dataset engine in `apps/api/app/data/pipeline.py`. It accepts project-scoped class names and descriptions, uses the approved Wikimedia Commons/Openverse adapters, persists one discovery/download budget across retries, rejects non-automatic licenses, validates image quality, performs exact/perceptual duplicate checks, applies OpenCLIP class relevance, balances accepted classes, creates group-aware train/validation/test assignments, writes only private UUID-scoped files and a private manifest, and reports shortfall rather than padding a dataset. The existing Cat/Dog demonstration was not rerun and no new live provider request was made.
+
+Connected the existing durable processing contract to a Celery task in `apps/api/app/worker/celery_app.py`. Worker updates are transaction-scoped under `image_automl_worker`, job/project bindings are enforced by the existing RLS settings, each stage emits a durable event and metrics snapshot, cancellation is acknowledged by the worker, and terminal status is persisted only after the corresponding pipeline outcome. Added migration `20261218_0013_dataset_preparation.py` for private job metrics and manifest metadata plus a job-scoped worker read policy. The API SSE stream now sends current job snapshots rather than raw event rows, so reconnects and refreshes render authoritative status.
+
+Updated `apps/web/src/components/dashboard/processing-panel.tsx` to show the eight approved dataset stages, persisted counters, class counts, split counts, terminal/error states, private-manifest confirmation and existing VIORA reactions. No fake progress, metrics or training claim was added. The task requires a dedicated `WORKER_DATABASE_URL`; it must not be a migration URL. The local worker cannot be declared end-to-end verified until migration 0013 is applied to the disposable database and a worker login authorized to assume `image_automl_worker` is provided.
+
+Verification: Python bytecode compilation passed; pipeline/provider/retrieval/storage focused tests passed `10 passed` with the existing pytest cache-permission warning. The broader API regression suite passed `44 passed, 1 skipped` with the same warning. Web TypeScript checking, full ESLint and the production build passed. Existing browser smoke tests passed 6 of 7; one protected callback test failed because the local production server became unreachable with `ERR_CONNECTION_REFUSED`, so it is not counted as connected E2E. No disposable worker E2E, hosted migration, provider request, user-data mutation or training was performed in this pass. Module 07 development is ready for owner-approved disposable worker integration testing, not Module 08 training approval.
+
+## Module 07 final connected integration testing — 21 December 2026
+
+The owner-authorized disposable environment was started with the existing PostgreSQL, Valkey and worker resource limits. The migration target was verified as loopback `clasviora_test`; Alembic applied `20261218_0013`, then the required local corrections `20261218_0014` (write-only event sequence) and `20261218_0015` (queued cancellation transition). Final local revision: `20261218_0015 (head)`. No hosted Supabase connection or mutation occurred.
+
+Provisioned local worker login checks passed: `NOSUPERUSER`, `NOBYPASSRLS`, `NOCREATEDB`, `NOCREATEROLE`, `NOINHERIT`; it can explicitly assume `image_automl_worker`. The worker can see one bound project/job, sees zero rows for a mismatched job/project binding, has no SELECT privilege on `processing_events`, and has INSERT privilege only. Processing and event tables both report RLS enabled.
+
+Connected fixture success used the previously verified private Cat/Dog manifest, not provider requests. The real Celery task completed successfully: 20 accepted images (cat 10, dog 10), train/validation/test split `16/2/2`, 29 durable events, persisted metrics, private manifest, project/job `completed`, and all 20 manifest checksums matched. Cross-split duplicate groups were `0`; temporary files were `0` and empty temporary directories were removed. Resubmitting the completed task left the event count unchanged, confirming duplicate delivery protection.
+
+The first connected attempt exposed and corrected two defects: event sequence calculation required an unauthorized event-table read, fixed by migration 0014; and Windows manifest separators were not normalized inside Linux, fixed in the fixture path reader. A controlled failure was persisted as `failed` with sanitized `dataset_preparation_failed` error details. A corrected cancellation run persisted both job and project as `cancelled` after the worker acknowledged `cancel_requested`.
+
+Browser verification used a stable isolated production server with the test origin baked into the build. Existing browser smoke tests passed `7/7`, including protected callback safe-redirect behavior. The prior `ERR_CONNECTION_REFUSED` was caused by the build's `NEXT_PUBLIC_SITE_URL` remaining on port 3000 while the isolated server ran on port 3002; it was a test-environment origin mismatch, not an application defect. API regression and pipeline tests passed `46 passed, 1 skipped, 1 existing pytest cache-permission warning`. The single skipped test remains the previously documented infrastructure-dependent test. Web TypeScript, ESLint and production build passed.
+
+Authenticated dashboard browser verification remains limited to existing public/auth smoke coverage because no local Supabase session was created for this task. Persisted processing state, counters, stage events and VIORA event dispatch were verified through source/API and the connected worker records; a real authenticated browser rendering check still requires an authorized local or hosted test session.
+
+Hosted approval request: approve migrations `20261218_0012`, `20261218_0013`, `20261218_0014` and `20261218_0015` only after backup and target confirmation; provision a dedicated non-superuser, non-BYPASSRLS worker login with no createdb/createrole and only membership/SET capability for `image_automl_worker`; verify the worker pooler URL separately from migration credentials; apply during a low-traffic window; then verify Alembic head, transition trigger, RLS policies, event sequence usage, two-user ownership isolation, worker heartbeat/cancellation and private storage. No hosted changes are approved or claimed here.
+
+Module 07 has passed local connected end-to-end verification for the fixture workflow. Module 08 training must not begin until the owner approves the hosted-readiness procedure and the remaining authenticated dashboard-session verification is completed.
+## Module 07 first real Cat-vs-Dog collection demonstration — 19 December 2026
+
+The approved live demonstration completed in an isolated local context. The first bounded attempt made 8 discovery requests and 30 download attempts but received four provider 403 responses and 30 rejected image responses, accepting zero images. No files were accepted from that attempt. The request implementation was corrected to send a descriptive application User-Agent, then a fresh bounded run was made with the same per-run limits.
+
+Successful run manifest: .local/clasviora-storage/manifests/cat-dog-demo-57a11c269f8c427e88209d2dc20aef75.json. It made 4 discovery requests (2 Wikimedia Commons, 2 Openverse), 22 download attempts, accepted 10 cat images and 10 dog images, and rejected 2 OpenCLIP borderline/irrelevant images. All 20 accepted images were verified CC0 from Openverse; Wikimedia returned no accepted candidates. No CC BY images were automatically collected.
+
+Cleaning policy and results: SHA-256 exact duplicate count 0; perceptual duplicate groups crossing classes or splits 0; accepted dimensions ranged from 500x375 to 1024x824; temporary download files remaining 0; every accepted manifest checksum matched its private file. OpenCLIP used batch size 1 with threshold policy target cosine similarity >= 0.18 and class margin >= 0.02. Accepted target scores ranged from 0.2476 to 0.3207 and minimum accepted margin was 0.0246. The two rejected items had margins 0.0246 and 0.0016 and were not forced into the dataset.
+
+The actual group-aware split was train 16 (80%), validation 2 (10%) and test 2 (10%), with both classes represented in every split and no duplicate group crossing splits. The result is a small functional demonstration dataset, not a production-quality training dataset. Processing time was 18.75 seconds after model availability; no training was run. Cumulative discovery requests across the initial failed attempt and corrected fresh run were 12; each individual run stayed within the approved eight-request cap, and no further collection was performed.
+
+The dataset is private under .local/clasviora-storage/datasets/cat-dog-demo and the manifest is private under .local/clasviora-storage/manifests. No public endpoint, hosted database mutation, hosted migration, additional weight download or production worker credential was used.
+
+## Module 07 hosted Supabase preflight — 21 December 2026
+
+Read-only inspection of the configured hosted Supabase database completed successfully. The connection identified PostgreSQL `17.12` and migration revision `20261218_0011`. Hosted application tables are present, but there are currently zero projects and zero processing jobs; Auth has one user, one profile and one user-role row. No hosted records were changed.
+
+The existing API runtime identity is `clasviora_runtime`, with `INHERIT` enabled, no superuser/RLS-bypass/database-creation/role-creation/replication privileges, and non-admin membership in `image_automl_api` and `image_automl_api_write`. No `image_automl_worker` role exists yet. Hosted processing tables currently lack the `metrics` and `dataset_manifest_path` columns, worker policies, event sequence, status trigger and all migration-0012-to-0015 objects.
+
+Compatibility blocker: hosted `projects` already has lifecycle columns `deleted_at` and `retention_expires_at`, and its current policies exclude deleted projects. Migration `20261218_0012` recreates `projects_api_write_update` without preserving the `deleted_at IS NULL` condition and creates worker project policies without a tombstone condition. It must be corrected before hosted application. The corrected migration must preserve tombstone visibility rules, explicitly set all worker role restrictions, and keep worker access limited to live project/job context.
+
+Hosted backup availability was not inferable from PostgreSQL metadata. The owner must confirm the Supabase plan and Database > Backups page. Supabase documents daily backups for Pro/Team/Enterprise, no automatic backups for Free, and manual logical export for Free projects. Supabase backups do not include Storage API object bytes or custom-role passwords; role passwords must be reset after restoration. No backup or restore was executed during this preflight.
+
+No hosted migration, role provisioning, project creation, worker connection, provider request, authenticated dashboard session or Module 08 work was performed.
+
+## Module 07 — final migration security correction and backup preparation — 21 December 2026
+
+- Corrected `20261218_0012_status_transition_guard.py` for fresh `0011 -> head` upgrades and added forward migration `20261218_0016_tombstone_worker_hardening.py` for existing `0015` databases. This preserves live-row/tombstone filtering and explicitly restricts the worker role.
+- Local disposable Postgres upgraded successfully to `20261218_0016`. Focused checks passed: worker role restrictions, active worker reads/update, tombstoned project/job/class invisibility, tombstone update rejection, and processing-event RLS rejection. Existing lifecycle cancellation test: `1 passed` (one pre-existing pytest cache-permission warning).
+- Hosted database was not mutated. Hosted head remains `20261218_0011`; hosted schema is not compatible with `0012-0016`, and hosted worker provisioning remains approval-gated.
+- `D:\SecureBackups` was created with owner/SYSTEM ACLs. A custom-format `auth` + `public` dump was generated and `pg_restore --list` validated it, but D: cannot encrypt new files and no usable current-user encryption certificate/tool was available. Unprotected dump artifacts were removed; a protected backup is blocked until an approved encryption destination/tool is supplied.
+- No hosted migration, role creation, provider request, email, or Module 08 work was performed.
+
+## Module 07 — backup-encryption and fresh migration-path follow-up — 21 December 2026
+
+- No trusted 7-Zip installation was found in the standard install locations, PATH, or registered uninstall entries. No installer was downloaded or installed. AES-256 backup creation is therefore awaiting owner approval to install the official stable 7-Zip release after authenticity verification.
+- The missing fresh-path check was completed locally in a new disposable database: auth harness objects were prepared, the complete Alembic chain was applied from an empty database through `20261218_0016`, and the resulting checks confirmed head `0016`, two preserved Auth harness users, one restricted worker role, the worker policy, API project-write policy and status trigger. The existing `0015 -> 0016` incremental database remains separately verified.
+- No hosted migration, worker login, hosted configuration, hosted project/account mutation or Module 08 work was performed.
+
+- Owner approved 7-Zip installation. Official 7-Zip 26.06 x64 was downloaded from the URL listed on 7-zip.org; the official GitHub release digest matched SHA-256 `9B697F65ECC2D9B0152F5EE96D72DDE522A7827690349D9307935DACF40F42EC`. The installed binary reports 7-Zip 26.06 x64. The installer was not Authenticode-signed, so release-digest verification was used.
+- The interactive archive attempt did not produce a `.7z` file. The temporary plaintext dump and failed artifacts were removed. No encrypted backup is currently retained and no hosted changes were made.
+
+## Targeted public website video correction — 21 December 2026
+
+- Corrected the homepage video integration without changing unrelated sections: the demo video remains inside `FinalCta`, the hero reads only `NEXT_PUBLIC_HERO_VIDEO_URL`, the CTA demo reads only `NEXT_PUBLIC_DEMO_VIDEO_URL`, the obsolete standalone demo component was removed, and `id="demo"` appears exactly once on the CTA.
+- With both video sources unset, a production-browser probe observed exactly one demo anchor, zero video elements, zero media requests and zero failed media requests. The hero and demonstration frames therefore remain pure black reserved frames with no placeholder text or fake controls.
+- `npm run typecheck --script-shell=powershell`: passed.
+- `npm run lint --script-shell=powershell`: passed.
+- `npm run build --script-shell=powershell`: passed.
+- `npm run test:e2e --script-shell=powershell`: `7 passed, 0 failed`, including public routes, navigation, theme persistence, mobile overflow, reduced motion, safe redirects, contact links and video-only behavior.
+- No hosted database changes, package installations, model-weight downloads, commits, pushes or deployment were performed.
+
+## Hero typography restoration — 21 December 2026
+
+- Restored the earlier animated `CLASVIORA` typewriter/caret typography overlay inside the hero frame using the existing hero visual styles. Reduced-motion users receive the completed word without the typing animation. The hero continues to use only `NEXT_PUBLIC_HERO_VIDEO_URL`; the CTA continues to use only `NEXT_PUBLIC_DEMO_VIDEO_URL`.
+- The overlay uses an accessible level-two heading so `Build Intelligence. Not Code.` remains the page’s single primary heading.
+- TypeScript, ESLint and production build passed. Public browser checks passed `4/4` on the rebuilt production server. The combined auth/public suite was `6 passed, 1 failed`; the single failure was the pre-existing `NEXT_PUBLIC_SITE_URL` origin mismatch because the isolated server ran on port `3003` while the build points to port `3000`, not a hero or CTA failure.

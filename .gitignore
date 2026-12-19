@@ -23,3 +23,5 @@ __pycache__/
 *.onnx
 *.keras
 *.tflite
+/.local/clasviora-storage/
+infra/local/.env.worker

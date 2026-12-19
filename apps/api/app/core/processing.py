@@ -26,6 +26,7 @@ def _job(connection, user_id: UUID, project_id: UUID) -> dict[str, Any]:
                CASE WHEN j.started_at IS NULL THEN NULL ELSE EXTRACT(EPOCH FROM (COALESCE(j.finished_at, now()) - j.started_at))::int END AS elapsed_seconds,
                j.started_at, j.finished_at,
                j.heartbeat_at, j.attempt, j.error_code, j.error_message,
+               j.metrics, j.dataset_manifest_path,
                j.created_at, j.updated_at
         FROM public.processing_jobs j
         JOIN public.projects p ON p.id = j.project_id
@@ -70,6 +71,7 @@ def create_or_get_job(settings: Settings, user_id: UUID, project_id: UUID, idemp
                    CASE WHEN started_at IS NULL THEN NULL ELSE EXTRACT(EPOCH FROM (COALESCE(finished_at, now()) - started_at))::int END AS elapsed_seconds,
                    started_at, finished_at, heartbeat_at,
                    attempt, error_code, error_message, created_at, updated_at
+                   , metrics, dataset_manifest_path
             FROM public.processing_jobs
             WHERE project_id = :project_id AND idempotency_key = :idempotency_key
         """), {"project_id": project_id, "idempotency_key": idempotency_key}).mappings().one_or_none()
@@ -85,6 +87,7 @@ def create_or_get_job(settings: Settings, user_id: UUID, project_id: UUID, idemp
                       CASE WHEN started_at IS NULL THEN NULL ELSE EXTRACT(EPOCH FROM (COALESCE(finished_at, now()) - started_at))::int END AS elapsed_seconds,
                       started_at, finished_at,
                       heartbeat_at, attempt, error_code, error_message, created_at, updated_at
+                      , metrics, dataset_manifest_path
         """), {"project_id": project_id, "idempotency_key": idempotency_key}).mappings().one()
         snapshot = connection.execute(text("""
             SELECT jsonb_build_object(
@@ -135,7 +138,7 @@ def request_transition(settings: Settings, user_id: UUID, project_id: UUID, acti
             SELECT j.id, j.status, j.stage FROM public.processing_jobs j
             JOIN public.projects p ON p.id = j.project_id
             WHERE j.project_id = :project_id AND p.owner_id = :user_id
-            ORDER BY j.created_at DESC LIMIT 1 FOR UPDATE
+            ORDER BY j.created_at DESC LIMIT 1 FOR UPDATE OF j
         """), {"project_id": project_id, "user_id": user_id}).mappings().one_or_none()
         if job is None:
             raise HTTPException(status_code=404, detail="Processing job not found")
@@ -150,7 +153,8 @@ def request_transition(settings: Settings, user_id: UUID, project_id: UUID, acti
             RETURNING id, project_id, status, stage, completed_count, total_count, activity,
                       CASE WHEN started_at IS NULL THEN NULL ELSE EXTRACT(EPOCH FROM (COALESCE(finished_at, now()) - started_at))::int END AS elapsed_seconds,
                       started_at, finished_at,
-                      heartbeat_at, attempt, error_code, error_message, created_at, updated_at
+                      heartbeat_at, attempt, error_code, error_message, created_at, updated_at,
+                      metrics, dataset_manifest_path
         """), {"id": job["id"]}).mappings().one()
         # Only a worker acknowledgment may move the job to terminal cancelled.
         return dict(row)

@@ -10,6 +10,7 @@ from app.api.v1 import preferences as preference_routes
 from app.core.auth import VerifiedIdentity, require_identity
 from app.core.config import Settings, get_settings
 from app.main import app
+from app.schemas.projects import DashboardSummaryResponse, ProjectDetailResponse, ProjectResponse
 
 
 USER = UUID("11111111-1111-4111-8111-111111111111")
@@ -19,6 +20,28 @@ NOW = datetime.now(timezone.utc).isoformat()
 
 def _identity():
     return VerifiedIdentity(user_id=USER, email="one@example.org")
+
+
+def test_dashboard_list_contract_excludes_lifecycle_fields_but_detail_keeps_them():
+    assert "revision" not in ProjectResponse.model_fields
+    assert "input_version" not in ProjectResponse.model_fields
+    assert "revision" in ProjectDetailResponse.model_fields
+    assert "input_version" in ProjectDetailResponse.model_fields
+    summary = DashboardSummaryResponse.model_validate({
+        "project_count": 1,
+        "processing_count": 0,
+        "completed_count": 0,
+        "model_count": None,
+        "recent_projects": [{
+            "id": USER,
+            "name": "Visible project",
+            "status": "draft",
+            "created_at": NOW,
+            "updated_at": NOW,
+            "class_count": 2,
+        }],
+    })
+    assert summary.recent_projects[0].name == "Visible project"
 
 
 def test_routes_require_identity_and_reject_invalid_queries():
