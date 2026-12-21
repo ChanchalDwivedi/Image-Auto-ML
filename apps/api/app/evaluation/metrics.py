@@ -6,10 +6,17 @@ never augments, tunes, shuffles, or mutates the held-out split.
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+import json
 from math import isnan
+from pathlib import Path
 from statistics import mean, median
+import time
 from typing import Iterable, Sequence
+
+from app.ml.checkpoint import file_sha256
+from app.ml.registry import build_model, get_architecture
+from app.ml.training import load_manifest_datasets
 
 
 @dataclass(frozen=True)
@@ -31,6 +38,8 @@ class Benchmark:
     precision: str
     hardware: str
     end_to_end: bool = False
+    preprocessing_ms_median: float | None = None
+    end_to_end_latency_ms: float | None = None
 
 
 @dataclass(frozen=True)
@@ -53,6 +62,9 @@ class EvaluationResult:
     trainable_params: int | None
     artifact_size_bytes: int | None
     benchmark: Benchmark | None
+    sample_ids: tuple[str, ...] = ()
+    probabilities: tuple[tuple[float, ...], ...] = ()
+    artifact_checksum: str | None = None
 
 
 def _safe_div(numerator: float, denominator: float) -> float:
@@ -120,6 +132,77 @@ def evaluate_predictions(
         artifact_size_bytes=artifact_size_bytes,
         benchmark=benchmark,
     )
+
+
+def _benchmark_model(model: object, sample: object, *, threads: int = 4,
+                     warmup_count: int = 2, timing_count: int = 5) -> Benchmark:
+    import torch
+
+    torch.set_num_threads(min(threads, torch.get_num_threads()))
+    model.eval()
+    with torch.inference_mode():
+        for _ in range(warmup_count):
+            model(sample)
+        samples: list[float] = []
+        for _ in range(timing_count):
+            started = time.perf_counter()
+            model(sample)
+            samples.append((time.perf_counter() - started) * 1000)
+    return benchmark_timings(samples, warmup_count=warmup_count, batch_size=1,
+                             threads=min(threads, torch.get_num_threads()), precision="fp32", hardware="cpu")
+
+
+def evaluate_artifact(*, manifest_path: str | Path, root: str | Path,
+                      artifact_path: str | Path, metadata_path: str | Path,
+                      threads: int = 4, warmup_count: int = 2,
+                      timing_count: int = 5) -> EvaluationResult:
+    """Evaluate one immutable artifact against the manifest's untouched test split."""
+    import torch
+    from torch.utils.data import DataLoader
+
+    metadata = json.loads(Path(metadata_path).read_text(encoding="utf-8"))
+    artifact = Path(artifact_path).resolve()
+    expected_sha = str(metadata.get("artifact_sha256", ""))
+    if not artifact.is_file() or not expected_sha or file_sha256(artifact) != expected_sha:
+        raise ValueError("model artifact checksum verification failed")
+    architecture = str(metadata.get("architecture", ""))
+    spec = get_architecture(architecture)
+    class_map = {str(key): int(value) for key, value in (metadata.get("class_map") or {}).items()}
+    if len(class_map) < 2 or set(class_map.values()) != set(range(len(class_map))):
+        raise ValueError("model metadata has an invalid class mapping")
+    _train, _validation, test_set, manifest_map = load_manifest_datasets(manifest_path, root=root, spec=spec)
+    if manifest_map != class_map:
+        raise ValueError("model and dataset class mappings do not match")
+    payload = torch.load(artifact, map_location="cpu", weights_only=True)
+    if payload.get("architecture") != architecture or payload.get("class_map") != class_map:
+        raise ValueError("model artifact identity does not match its metadata")
+    model = build_model(architecture, len(class_map), pretrained=False)
+    model.load_state_dict(payload["state_dict"], strict=True)
+    model.eval()
+    loader = DataLoader(test_set, batch_size=1, shuffle=False, num_workers=0)
+    labels = [label for label, index in sorted(class_map.items(), key=lambda item: item[1])]
+    inverse = {index: label for label, index in class_map.items()}
+    y_true: list[str] = []
+    y_pred: list[str] = []
+    probabilities: list[tuple[float, ...]] = []
+    with torch.inference_mode():
+        for inputs, target in loader:
+            logits = model(inputs)
+            values = torch.softmax(logits, dim=1)[0].tolist()
+            probabilities.append(tuple(float(value) for value in values))
+            y_true.append(inverse[int(target.item())])
+            y_pred.append(inverse[int(logits.argmax(dim=1).item())])
+    benchmark_sample = next(iter(DataLoader(test_set, batch_size=1, shuffle=False)))[0]
+    benchmark = _benchmark_model(model, benchmark_sample,
+                                 threads=threads, warmup_count=warmup_count, timing_count=timing_count)
+    result = evaluate_predictions(
+        architecture, y_true, y_pred, labels,
+        train_history=metadata.get("history", []), duration_seconds=metadata.get("duration_seconds"),
+        total_params=metadata.get("parameter_count"), trainable_params=metadata.get("trainable_parameter_count"),
+        artifact_size_bytes=artifact.stat().st_size, benchmark=benchmark,
+    )
+    return replace(result, sample_ids=tuple(test_set.sample_ids), probabilities=tuple(probabilities),
+                   artifact_checksum=expected_sha)
 
 
 def benchmark_timings(samples_ms: Iterable[float], *, warmup_count: int, batch_size: int, threads: int,

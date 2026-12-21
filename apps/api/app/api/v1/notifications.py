@@ -6,16 +6,29 @@ from fastapi import APIRouter, Depends, Query
 
 from app.core.auth import VerifiedIdentity, require_identity
 from app.core.config import Settings, get_settings
-from app.core.notifications import list_notifications, mark_all_notifications_read, mark_notification_read, unread_notification_count
-from app.schemas.notifications import Notification, NotificationCapabilities, NotificationPage, NotificationSummary
+from app.core.notifications import list_notifications, mark_all_notifications_read, mark_notification_read, push_is_configured, remove_push_subscription, save_push_subscription, unread_notification_count
+from app.schemas.notifications import Notification, NotificationCapabilities, NotificationPage, NotificationSummary, PushSubscriptionRequest
 
 
 router = APIRouter(prefix="/api/v1/notifications", tags=["notifications"])
 
 
 @router.get("/capabilities", response_model=NotificationCapabilities)
-def capabilities(_identity: VerifiedIdentity = Depends(require_identity)) -> NotificationCapabilities:
-    return NotificationCapabilities()
+def capabilities(_identity: VerifiedIdentity = Depends(require_identity), settings: Settings = Depends(get_settings)) -> NotificationCapabilities:
+    return NotificationCapabilities(push_delivery=push_is_configured(settings))
+
+
+@router.put("/push-subscription", response_model=dict[str, object])
+def register_push(payload: PushSubscriptionRequest, identity: VerifiedIdentity = Depends(require_identity),
+                 settings: Settings = Depends(get_settings)) -> dict[str, object]:
+    return save_push_subscription(settings, identity.user_id, payload)
+
+
+@router.delete("/push-subscription", response_model=dict[str, bool])
+def unregister_push(endpoint: str = Query(..., min_length=1, max_length=2048),
+                   identity: VerifiedIdentity = Depends(require_identity),
+                   settings: Settings = Depends(get_settings)) -> dict[str, bool]:
+    return {"removed": remove_push_subscription(settings, identity.user_id, endpoint)}
 
 
 @router.get("/summary", response_model=NotificationSummary)

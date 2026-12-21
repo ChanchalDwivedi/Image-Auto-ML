@@ -39,6 +39,7 @@ export function ResetForm() {
         return;
       }
       await clearPrivateBrowserCaches();
+      window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Password reset", priority: 4, durationMs: 3200 } }));
       router.replace("/login?state=reset-complete");
       router.refresh();
     } catch {

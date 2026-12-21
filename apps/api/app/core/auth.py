@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from functools import lru_cache
+import logging
 from uuid import UUID
 
 import httpx
@@ -14,6 +15,7 @@ from app.core.config import Settings, get_settings
 
 
 bearer = HTTPBearer(auto_error=False)
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -49,12 +51,18 @@ async def require_identity(
     settings: Settings = Depends(get_settings),
 ) -> VerifiedIdentity:
     if credentials is None or credentials.scheme.lower() != "bearer":
+        logger.warning("API authentication rejected category=missing_bearer")
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Authentication required")
     if not settings.supabase_url or not settings.supabase_publishable_key:
+        logger.warning("API authentication rejected category=unconfigured")
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Authentication unavailable")
     try:
         user_id = verify_access_token(credentials.credentials, settings)
-    except (ValueError, jwt.PyJWTError, jwt.PyJWKClientError, OSError):
+    except ValueError:
+        logger.warning("API authentication rejected category=invalid_token_shape")
+        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session") from None
+    except (jwt.PyJWTError, jwt.PyJWKClientError, OSError) as error:
+        logger.warning("API authentication rejected category=token_verification error_type=%s", type(error).__name__)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session") from None
 
     try:
@@ -66,11 +74,14 @@ async def require_identity(
                     "apikey": settings.supabase_publishable_key,
                 },
             )
-    except httpx.HTTPError:
+    except httpx.HTTPError as error:
+        logger.warning("API authentication rejected category=supabase_user_network error_type=%s", type(error).__name__)
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Authentication unavailable") from None
     if response.status_code in {401, 403}:
+        logger.warning("API authentication rejected category=supabase_user status=%s", response.status_code)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session")
     if response.status_code != 200:
+        logger.warning("API authentication rejected category=supabase_user status=%s", response.status_code)
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Authentication unavailable")
     try:
         current_user = response.json()
@@ -80,7 +91,8 @@ async def require_identity(
         email = current_user["email"]
         if not isinstance(email, str) or len(email) > 320 or "@" not in email:
             raise ValueError("invalid email")
-    except (ValueError, KeyError, TypeError, AttributeError):
+    except (ValueError, KeyError, TypeError, AttributeError) as error:
+        logger.warning("API authentication rejected category=supabase_user_payload error_type=%s", type(error).__name__)
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session") from None
     if not confirmed:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Verify your email to continue")

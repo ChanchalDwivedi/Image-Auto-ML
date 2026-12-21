@@ -22,6 +22,11 @@ function allowedPath(parts: string[], method: string): string | null {
     && /^[0-9a-fA-F-]{36}$/.test(parts[4])
     && parts[5] === "playground";
   if (["GET", "POST"].includes(method) && playgroundPath) return `/api/${path}`;
+  const predictionPath = parts.length === 7
+    && parts[0] === "v1" && parts[1] === "projects"
+    && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "models"
+    && parts[4].length > 0 && /^[0-9a-fA-F-]{36}$/.test(parts[5]) && parts[6] === "predict";
+  if (method === "POST" && predictionPath) return `/api/${path}`;
   // Export and report reads are intentionally explicit: downloads must never
   // turn this proxy into a general-purpose API forwarder.
   const modelExportPath = parts.length === 8
@@ -45,11 +50,16 @@ function allowedPath(parts: string[], method: string): string | null {
   if (method === "GET" && ["v1/dashboard/summary", "v1/projects", "v1/profile", "v1/preferences"].includes(path)) return `/api/${path}`;
   if (method === "GET" && path === "v1/admin/overview") return `/api/${path}`;
   if (method === "GET" && ["v1/notifications", "v1/notifications/summary", "v1/notifications/capabilities"].includes(path)) return `/api/${path}`;
+  const assistantSessionPath = parts.length === 4 && parts[0] === "v1" && parts[1] === "assistant" && parts[2] === "sessions" && /^[0-9a-fA-F-]{36}$/.test(parts[3]);
+  if (method === "GET" && assistantSessionPath) return `/api/${path}`;
+  if (method === "DELETE" && assistantSessionPath) return `/api/${path}`;
+  if (method === "POST" && path === "v1/assistant/messages") return `/api/${path}`;
   if (method === "GET" && /^v1\/projects\/[0-9a-fA-F-]{36}$/.test(path)) return `/api/${path}`;
   if (method === "GET" && /^v1\/projects\/[0-9a-fA-F-]{36}\/draft$/.test(path)) return `/api/${path}`;
   if (method === "POST" && path === "v1/projects") return `/api/${path}`;
   if (method === "POST" && path === "v1/notifications/read-all") return `/api/${path}`;
   if (method === "PATCH" && parts.length === 4 && parts[0] === "v1" && parts[1] === "notifications" && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "read") return `/api/${path}`;
+  if ((method === "PUT" || method === "DELETE") && path === "v1/notifications/push-subscription") return `/api/${path}`;
   const processingMutation = parts.length >= 4 && parts[0] === "v1" && parts[1] === "projects" && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "processing" && (parts.length === 4 || (parts.length === 5 && ["cancel", "retry"].includes(parts[4])));
   if (method === "POST" && processingMutation) return `/api/${path}`;
   if (method === "PATCH" && /^v1\/projects\/[0-9a-fA-F-]{36}$/.test(path)) return `/api/${path}`;
@@ -68,29 +78,48 @@ async function forward(request: NextRequest, context: RouteContext): Promise<Nex
   const parts = (await context.params).path;
   const targetPath = allowedPath(parts, request.method);
   const origin = configuredApiOrigin();
-  if (!targetPath || !origin) return NextResponse.json({ detail: "Data service unavailable" }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
-  let body: string | undefined;
+  if (!targetPath || !origin) {
+    console.warn(`dashboard_proxy_unavailable method=${request.method} path=${parts.join("/")} target=${targetPath ? "set" : "missing"} origin=${origin ? "set" : "missing"}`);
+    return NextResponse.json({ detail: "Data service unavailable" }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
+  }
+  let body: BodyInit | undefined;
   if (request.method !== "GET") {
     const site = publicAuthConfig();
+    const binaryPrediction = parts.length === 7 && parts[6] === "predict";
     // Same-origin checks defend cookie-authenticated mutation routes from CSRF.
-    if (!site || request.headers.get("origin") !== site.siteOrigin || request.headers.get("content-type")?.split(";")[0] !== "application/json") {
+    const contentType = request.headers.get("content-type")?.split(";")[0] ?? "";
+    if (!site || request.headers.get("origin") !== site.siteOrigin || (!binaryPrediction && contentType !== "application/json") || (binaryPrediction && !["image/jpeg", "image/png"].includes(contentType))) {
       return NextResponse.json({ detail: "Request not allowed" }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
     }
     if (Number(request.headers.get("content-length") ?? 0) > 8192) return NextResponse.json({ detail: "Request too large" }, { status: 413, headers: { "Cache-Control": "private, no-store" } });
-    body = await request.text();
-    if (new TextEncoder().encode(body).length > 8192) return NextResponse.json({ detail: "Request too large" }, { status: 413, headers: { "Cache-Control": "private, no-store" } });
+    body = binaryPrediction ? await request.arrayBuffer() : await request.text();
+    const bodySize = typeof body === "string" ? new TextEncoder().encode(body).length : body.byteLength;
+    if (bodySize > (binaryPrediction ? 10_000_000 : 8192)) return NextResponse.json({ detail: "Request too large" }, { status: 413, headers: { "Cache-Control": "private, no-store" } });
   }
+  const correlationId = crypto.randomUUID().replaceAll("-", "");
   try {
     const url = new URL(targetPath, origin);
-    if (request.method === "GET") url.search = request.nextUrl.search;
+    // Preserve query parameters for every forwarded method. Lifecycle DELETE
+    // uses expected_revision as a query parameter and must not lose it at the
+    // authenticated proxy boundary.
+    url.search = request.nextUrl.search;
     const idempotencyKey = targetPath.endsWith("/processing") ? request.headers.get("idempotency-key") : null;
     if (idempotencyKey && (idempotencyKey.length < 8 || idempotencyKey.length > 128)) {
       return NextResponse.json({ detail: "Invalid request key" }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
     }
+    // The Gemini adapter has a bounded 10-second request timeout and may make
+    // one bounded transient retry. Keep the authenticated proxy alive long
+    // enough to return the backend's classified result instead of converting a
+    // still-running provider call into a generic 503.
     const response = await fetch(url, { method: request.method, body,
-      headers: { Authorization: `Bearer ${identity.accessToken}`, ...(body ? { "Content-Type": "application/json" } : {}),
-        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}) },
-      cache: "no-store", signal: AbortSignal.timeout(5000) });
+        headers: { Authorization: `Bearer ${identity.accessToken}`, ...(body ? { "Content-Type": request.headers.get("content-type") ?? "application/json" } : {}),
+        ...(idempotencyKey ? { "Idempotency-Key": idempotencyKey } : {}),
+        ...(request.method === "DELETE" && request.headers.get("X-Confirm-Project-Name")
+          ? { "X-Confirm-Project-Name": request.headers.get("X-Confirm-Project-Name")! }
+          : {}),
+        "X-Request-Correlation": correlationId },
+      cache: "no-store", signal: AbortSignal.timeout(30000) });
+    console.info(`dashboard_proxy_response method=${request.method} path=${parts.join("/")} status=${response.status}`);
     if (targetPath.endsWith("/processing/stream")) {
       return new NextResponse(response.body, { status: response.status,
         headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "Connection": "keep-alive" } });
@@ -99,7 +128,9 @@ async function forward(request: NextRequest, context: RouteContext): Promise<Nex
     if (content.length > 200000) throw new Error("oversized API response");
     return new NextResponse(content, { status: response.status,
       headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store" } });
-  } catch {
+  } catch (error) {
+    console.warn(`dashboard_proxy_failure method=${request.method} path=${parts.join("/")} error=${error instanceof Error ? error.name : "unknown"}`);
+    console.warn(`dashboard_proxy_failure correlation=${correlationId}`);
     return NextResponse.json({ detail: "Data service unavailable" }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
   }
 }

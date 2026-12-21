@@ -29,7 +29,7 @@ def list_own_projects(settings: Settings, user_id: UUID, *, search: str, status:
     # Sort fragments come only from the fixed allowlist; all user data is bound.
     ordering = _SORT[sort]
     direction = "ASC" if order == "asc" else "DESC"
-    where = "p.owner_id = :user_id"
+    where = "p.owner_id = :user_id AND p.deleted_at IS NULL"
     params = {"user_id": user_id, "limit": page_size, "offset": (page - 1) * page_size}
     if status is not None:
         where += " AND p.status = :status"
@@ -45,7 +45,7 @@ def list_own_projects(settings: Settings, user_id: UUID, *, search: str, status:
 
 def read_own_project(settings: Settings, user_id: UUID, project_id: UUID) -> dict[str, object]:
     with user_connection(settings, user_id) as connection:
-        project = connection.execute(text(f"{_DETAIL} WHERE p.id = :project_id AND p.owner_id = :user_id"),
+        project = connection.execute(text(f"{_DETAIL} WHERE p.id = :project_id AND p.owner_id = :user_id AND p.deleted_at IS NULL"),
                                      {"project_id": project_id, "user_id": user_id}).mappings().one_or_none()
         if project is None:
             raise HTTPException(status_code=404, detail="Project not found")
@@ -60,8 +60,8 @@ def dashboard_summary(settings: Settings, user_id: UUID) -> dict[str, object]:
             SELECT count(*) AS project_count,
                    count(*) FILTER (WHERE status IN ('queued', 'processing')) AS processing_count,
                    count(*) FILTER (WHERE status = 'completed') AS completed_count
-            FROM public.projects WHERE owner_id = :user_id
+            FROM public.projects WHERE owner_id = :user_id AND deleted_at IS NULL
         """), {"user_id": user_id}).mappings().one()
-        recent = connection.execute(text(f"{_BASE} WHERE p.owner_id = :user_id ORDER BY p.updated_at DESC, p.id ASC LIMIT 5"),
+        recent = connection.execute(text(f"{_BASE} WHERE p.owner_id = :user_id AND p.deleted_at IS NULL ORDER BY p.updated_at DESC, p.id ASC LIMIT 5"),
                                     {"user_id": user_id}).mappings().all()
     return {**dict(counts), "model_count": None, "recent_projects": [dict(row) for row in recent]}

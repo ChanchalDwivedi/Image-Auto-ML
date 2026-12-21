@@ -19,6 +19,10 @@ target_metadata = Base.metadata
 
 def database_url() -> str:
     url = os.getenv("MIGRATION_DATABASE_URL") or os.getenv("DATABASE_URL")
+    # Accept the standard PostgreSQL URL spelling from the ignored local
+    # environment and select the explicitly installed psycopg driver here.
+    if url and url.startswith("postgresql://"):
+        url = "postgresql+psycopg://" + url[len("postgresql://"):]
     if not url or not url.startswith("postgresql+psycopg://"):
         raise RuntimeError("A postgresql+psycopg DATABASE_URL is required for migrations")
     return url

@@ -2,6 +2,8 @@
 
 from typing import Literal
 from uuid import UUID
+import logging
+from uuid import uuid4
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
 
@@ -15,6 +17,7 @@ from app.schemas.projects import (AnalysisEnvelope, DashboardSummaryResponse, Dr
 
 
 router = APIRouter(prefix="/api/v1", tags=["projects"])
+logger = logging.getLogger(__name__)
 
 
 @router.get("/dashboard/summary", response_model=DashboardSummaryResponse)
@@ -67,7 +70,11 @@ def patch_project(project_id: UUID, value: DraftPatch,
 
 @router.post("/projects/{project_id}/analyze", response_model=AnalysisEnvelope)
 async def post_analysis(project_id: UUID, identity: VerifiedIdentity = Depends(require_identity),
-                        settings: Settings = Depends(get_settings)) -> AnalysisEnvelope:
+                        settings: Settings = Depends(get_settings),
+                        x_request_correlation: str | None = Header(default=None, alias="X-Request-Correlation")) -> AnalysisEnvelope:
+    correlation_id = (x_request_correlation if isinstance(x_request_correlation, str)
+                      and 1 <= len(x_request_correlation) <= 64
+                      and x_request_correlation.isalnum() else uuid4().hex)
     try:
         config = GeminiConfig.from_environment()
     except AnalysisUnavailable:
@@ -76,14 +83,18 @@ async def post_analysis(project_id: UUID, identity: VerifiedIdentity = Depends(r
     if cached:
         return AnalysisEnvelope(**cached)
     try:
-        result = await analyze_project(str(snapshot["name"]), snapshot["classes"], config=config)
+        result = await analyze_project(str(snapshot["name"]), snapshot["classes"], config=config,
+                                       correlation_id=correlation_id)
     except AnalysisUnavailable as error:
+        logger.warning("Analysis failed correlation=%s reason=%s", correlation_id, error.reason)
         if error.reason == "quota":
             raise HTTPException(status_code=429, detail="Gemini quota reached. Retry later") from None
         if error.reason == "invalid_output":
             raise HTTPException(status_code=502, detail="Analysis response was invalid. Retry later") from None
         raise HTTPException(status_code=503, detail="Analysis service unavailable. Retry later") from None
-    return AnalysisEnvelope(**store_analysis(settings, identity.user_id, project_id, snapshot, config.model, result))
+    saved = store_analysis(settings, identity.user_id, project_id, snapshot, config.model, result)
+    logger.info("Analysis persisted correlation=%s project_id=%s", correlation_id, project_id)
+    return AnalysisEnvelope(**saved)
 
 
 @router.post("/projects/{project_id}/analysis/confirm", response_model=AnalysisEnvelope)

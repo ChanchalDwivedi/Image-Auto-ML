@@ -147,7 +147,7 @@ def save_exchange(settings: Settings, user_id: UUID, session_id: UUID | None, qu
                   response: dict[str, object]) -> UUID:
     with user_connection(settings, user_id, write=True) as connection:
         if session_id is None:
-            session_id = connection.execute(text("INSERT INTO public.chat_sessions (owner_id) VALUES (:owner) RETURNING id"),
+            session_id = connection.execute(text("INSERT INTO public.chat_sessions (owner_id, expires_at) VALUES (:owner, now() + interval '7 days') RETURNING id"),
                                             {"owner": user_id}).scalar_one()
         else:
             exists = connection.execute(text("SELECT id FROM public.chat_sessions WHERE id = :id AND owner_id = :owner AND expires_at > now() FOR UPDATE"),

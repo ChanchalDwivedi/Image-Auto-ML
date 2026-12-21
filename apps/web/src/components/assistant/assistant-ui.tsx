@@ -28,19 +28,32 @@ export function AssistantLauncher() {
   </div>;
 }
 
-function AssistantComposer({ compact = false }: { compact?: boolean }) {
+function AssistantComposer({ compact = false, onSessionId }: { compact?: boolean; onSessionId?: (id: string) => void }) {
   const [draft, setDraft] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [sessionId, setSessionId] = useState<string | null>(null);
   useEffect(() => {
     const applyPrompt = (event: Event) => setDraft((event as CustomEvent<string>).detail);
     window.addEventListener("assistant:prompt", applyPrompt);
     return () => window.removeEventListener("assistant:prompt", applyPrompt);
   }, []);
-  const send = (event: React.FormEvent) => {
+  const send = async (event: React.FormEvent) => {
     event.preventDefault();
     if (!draft.trim() || busy) return;
-    setDraft(""); setBusy(true); setError("The assistant service is not configured yet. Your message was not sent.");
+    const question = draft.trim();
+    setDraft(""); setBusy(true); setError(null);
+    window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Assistant processing", priority: 4, durationMs: 0 } }));
+    try {
+      const response = await fetch("/dashboard/api/v1/assistant/messages", { method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin", cache: "no-store", body: JSON.stringify({ question, ...(sessionId ? { session_id: sessionId } : {}) }) });
+      const payload = await response.json() as { detail?: string; answer?: string };
+      if (!response.ok) throw new Error(payload.detail ?? "The assistant service is unavailable.");
+      const returnedSession = (payload as { session_id?: string }).session_id;
+      if (returnedSession) { setSessionId(returnedSession); onSessionId?.(returnedSession); sessionStorage.setItem("clasviora-assistant-session", returnedSession); }
+      window.dispatchEvent(new CustomEvent("assistant:answer", { detail: { ...payload, question } }));
+      window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Assistant response", priority: 4, durationMs: 3200 } }));
+    } catch (value) { setError(value instanceof Error ? value.message : "The assistant service is unavailable."); }
+    finally { setBusy(false); }
   };
   return <form className={`assistant-composer${compact ? " assistant-composer-compact" : ""}`} onSubmit={send}>
     <label htmlFor={compact ? "floating-assistant-message" : "assistant-message"}>Message</label>
@@ -52,11 +65,40 @@ function AssistantComposer({ compact = false }: { compact?: boolean }) {
 
 export function AssistantWorkspace() {
   const [messages, setMessages] = useState<Message[]>([]);
-  const [, setDraft] = useState("");
   const [error, setError] = useState<string | null>(null);
-  return <div className="app-stack"><div className="app-page-head"><div><span className="eyebrow">AI Assistant</span><h1>Workspace assistant</h1><p className="app-muted">Ask about your projects and documented workflow when the assistant is configured.</p></div><button type="button" className="app-button" onClick={() => { setMessages([]); setError(null); }}>Delete conversation</button></div>
-    <div className="assistant-suggestions" aria-label="Suggested questions">{["What does my project need next?", "Explain the evaluation metrics", "Where are my retained datasets?"] .map((suggestion) => <button type="button" className="app-button" key={suggestion} onClick={() => setDraft(suggestion)}>{suggestion}</button>)}</div>
-    <section className="app-panel assistant-thread" aria-live="polite"><h2>Conversation</h2>{!messages.length ? <div className="app-state"><Illustration className="state-illustration state-illustration-small" src="/illustrations/no-conversations.svg" alt="" />No messages yet. The assistant is pending configuration.</div> : messages.map((message) => <div className={`assistant-message assistant-message-${message.role}`} key={message.id}><strong>{message.role === "user" ? "You" : "Assistant"}</strong><MessageText content={message.content} /></div>)}{error ? <p role="alert" className="app-error">{error} <button type="button" onClick={() => setError(null)}>Dismiss</button></p> : null}</section>
-    <AssistantComposer />
+  const [sessionId, setSessionId] = useState<string | null>(null);
+  useEffect(() => {
+    const saved = sessionStorage.getItem("clasviora-assistant-session");
+    if (!saved) return;
+    setSessionId(saved);
+    fetch(`/dashboard/api/v1/assistant/sessions/${encodeURIComponent(saved)}`, { credentials: "same-origin", cache: "no-store" })
+      .then(async (response) => response.ok ? await response.json() as { messages?: Message[] } : null)
+      .then((payload) => { if (payload?.messages) setMessages(payload.messages.map((item, index) => ({ ...item, id: `${saved}-${index}` }))); })
+      .catch(() => setError("Conversation history is unavailable."));
+  }, []);
+  useEffect(() => {
+    const receive = (event: Event) => {
+      const detail = (event as CustomEvent<{ question?: string; answer?: string; session_id?: string }>).detail;
+      if (typeof detail.question !== "string" || typeof detail.answer !== "string") return;
+      const question = detail.question;
+      const answer = detail.answer;
+      setMessages((current) => [...current,
+        { id: `${Date.now()}-user`, role: "user", content: question },
+        { id: `${Date.now()}-assistant`, role: "assistant", content: answer },
+      ]);
+    };
+    window.addEventListener("assistant:answer", receive);
+    return () => window.removeEventListener("assistant:answer", receive);
+  }, []);
+  const deleteConversation = async () => {
+    if (!sessionId) { setMessages([]); setError(null); return; }
+    const response = await fetch(`/dashboard/api/v1/assistant/sessions/${encodeURIComponent(sessionId)}`, { method: "DELETE", headers: { "Content-Type": "application/json" }, credentials: "same-origin", cache: "no-store" });
+    if (!response.ok) { setError("The conversation could not be deleted."); return; }
+    setMessages([]); setSessionId(null); sessionStorage.removeItem("clasviora-assistant-session"); setError(null);
+  };
+  return <div className="app-stack"><div className="app-page-head"><div><span className="eyebrow">AI Assistant</span><h1>Workspace assistant</h1><p className="app-muted">Ask about your projects and documented workflow when the assistant is configured.</p></div><button type="button" className="app-button" onClick={() => void deleteConversation}>Delete conversation</button></div>
+    <div className="assistant-suggestions" aria-label="Suggested questions">{["What does my project need next?", "Explain the evaluation metrics", "Where are my retained datasets?"] .map((suggestion) => <button type="button" className="app-button" key={suggestion} onClick={() => window.dispatchEvent(new CustomEvent("assistant:prompt", { detail: suggestion }))}>{suggestion}</button>)}</div>
+    <section className="app-panel assistant-thread" aria-live="polite"><h2>Conversation</h2>{!messages.length ? <div className="app-state"><Illustration className="state-illustration state-illustration-small" src="/illustrations/no-conversations.svg" alt="" />No messages yet. Ask a question to begin.</div> : messages.map((message) => <div className={`assistant-message assistant-message-${message.role}`} key={message.id}><strong>{message.role === "user" ? "You" : "Assistant"}</strong><MessageText content={message.content} /></div>)}{error ? <p role="alert" className="app-error">{error} <button type="button" onClick={() => setError(null)}>Dismiss</button></p> : null}</section>
+    <AssistantComposer onSessionId={setSessionId} />
   </div>;
 }

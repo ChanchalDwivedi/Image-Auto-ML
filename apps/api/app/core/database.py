@@ -3,6 +3,7 @@
 from functools import lru_cache
 from contextlib import contextmanager
 from collections.abc import Iterator
+import logging
 from uuid import UUID
 
 from fastapi import HTTPException
@@ -11,6 +12,14 @@ from sqlalchemy.engine import Connection, Engine
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.core.config import Settings
+
+logger = logging.getLogger(__name__)
+
+
+def _db_error_details(exc: SQLAlchemyError) -> str:
+    original = getattr(exc, "orig", None)
+    code = getattr(original, "sqlstate", None) or getattr(original, "pgcode", None)
+    return f"error_type={type(exc).__name__} sqlstate={code or 'unknown'}"
 
 
 @lru_cache(maxsize=2)
@@ -29,7 +38,8 @@ def user_connection(settings: Settings, user_id: UUID, *, write: bool = False) -
             connection.execute(text("SET LOCAL ROLE image_automl_api_write" if write else "SET LOCAL ROLE image_automl_api"))
             connection.execute(text("SELECT set_config('app.verified_user_id', :user_id, true)"), {"user_id": str(user_id)})
             yield connection
-    except SQLAlchemyError:
+    except SQLAlchemyError as exc:
+        logger.error("api database transaction failed %s", _db_error_details(exc))
         raise HTTPException(status_code=503, detail="Data service unavailable") from None
 
 

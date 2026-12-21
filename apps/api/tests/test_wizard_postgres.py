@@ -109,7 +109,7 @@ def test_two_user_draft_analysis_and_unavailable_train(two_users, monkeypatch):
 
     calls = []
 
-    async def fake_analysis(name, classes, *, config):
+    async def fake_analysis(name, classes, *, config, correlation_id=None):
         calls.append((name, classes, config.model))
         return _analysis()
 
@@ -143,7 +143,7 @@ def test_two_user_draft_analysis_and_unavailable_train(two_users, monkeypatch):
     assert own.status_code == 201, own.text
     own_id = own.json()["id"]
 
-    async def quota_analysis(name, classes, *, config):
+    async def quota_analysis(name, classes, *, config, correlation_id=None):
         raise AnalysisUnavailable("quota")
 
     monkeypatch.setattr("app.api.v1.projects.analyze_project", quota_analysis)

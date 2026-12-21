@@ -22,4 +22,11 @@ export async function clearPrivateBrowserCaches() {
   } catch {
     // Cache API may be unavailable in private browsing; logout still proceeds.
   }
+  try {
+    sessionStorage.removeItem("clasviora-assistant-session");
+    for (let index = localStorage.length - 1; index >= 0; index -= 1) {
+      const key = localStorage.key(index);
+      if (key?.startsWith("clasviora-offline:") || key?.startsWith("clasviora-draft:") || key?.startsWith("clasviora-local-draft:")) localStorage.removeItem(key);
+    }
+  } catch { /* Browser storage is optional and never blocks logout. */ }
 }

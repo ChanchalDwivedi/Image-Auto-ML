@@ -53,13 +53,16 @@ function Character({ state, reduced, paused }: { state: RobotState; reduced: boo
   const controller = useMemo(() => new VioraController(gltf), [gltf]);
   const lastBlink = useRef(0);
   const blinking = useRef(false);
+  const blinkTimer = useRef<number | null>(null);
+  useEffect(() => () => { if (blinkTimer.current) clearTimeout(blinkTimer.current); }, []);
   useEffect(() => { controller.play(state.index); }, [controller, state.index]);
   useEffect(() => { controller.setPaused(paused, reduced); }, [controller, paused, reduced]);
   useFrame(({ clock }, delta) => {
     if (!reduced && clock.elapsedTime - lastBlink.current > 3.8) {
       blinking.current = true;
       lastBlink.current = clock.elapsedTime;
-      window.setTimeout(() => { blinking.current = false; }, 140);
+      if (blinkTimer.current) clearTimeout(blinkTimer.current);
+      blinkTimer.current = window.setTimeout(() => { blinking.current = false; blinkTimer.current = null; }, 140);
     }
     controller.update(Math.min(delta, 0.05), state.face, blinking.current, state.eyesClosed);
     controller.followPointer(cursor.x, cursor.y, delta);
@@ -89,6 +92,7 @@ export function VioraCompanion() {
   const [systemReduced, setSystemReduced] = useState(false);
   const [dock, setDock] = useState({ left: 12, top: 0 });
   const [state, setState] = useState(initial);
+  const [paused, setPaused] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const playTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -123,12 +127,14 @@ export function VioraCompanion() {
     const storedReduced = localStorage.getItem("viora-reduced-motion");
     const media = window.matchMedia("(prefers-reduced-motion: reduce)");
     const init = window.setTimeout(() => {
-      setReduced(storedReduced === "true");
+      setReduced(storedReduced === "true" || document.documentElement.dataset.reducedMotion === "true");
       setSystemReduced(media.matches);
     }, 0);
     const onMotionChange = (event: MediaQueryListEvent) => setSystemReduced(event.matches);
+    const onPreferenceChange = () => setReduced(document.documentElement.dataset.reducedMotion === "true");
     media.addEventListener("change", onMotionChange);
-    return () => { window.clearTimeout(init); media.removeEventListener("change", onMotionChange); };
+    window.addEventListener("image-automl-reduced-motion-change", onPreferenceChange);
+    return () => { window.clearTimeout(init); media.removeEventListener("change", onMotionChange); window.removeEventListener("image-automl-reduced-motion-change", onPreferenceChange); };
   }, []);
 
   useEffect(() => {
@@ -205,6 +211,7 @@ export function VioraCompanion() {
   useEffect(() => {
     const onVisibility = () => { if (document.hidden) { if (idleTimer.current) clearTimeout(idleTimer.current); if (playTimer.current) clearTimeout(playTimer.current); } else { scheduleIdle(); schedulePlay(); } };
     const onActivity = () => {
+      if (paused) return;
       const now = Date.now();
       if (now - activityAt.current < 900) return;
       activityAt.current = now;
@@ -245,7 +252,7 @@ export function VioraCompanion() {
     };
     const scheduleIdle = () => {
       if (idleTimer.current) clearTimeout(idleTimer.current);
-      if (document.hidden || lockUntil.current === Number.POSITIVE_INFINITY) return;
+      if (paused || document.hidden || lockUntil.current === Number.POSITIVE_INFINITY) return;
       const elapsed = Date.now() - activityAt.current;
       const delay = elapsed < 12_000 ? 12_000 - elapsed : elapsed < 30_000 ? 30_000 - elapsed : elapsed < 35_000 ? 35_000 - elapsed : 45_000;
       idleTimer.current = setTimeout(() => {
@@ -258,7 +265,7 @@ export function VioraCompanion() {
     };
     const schedulePlay = () => {
       if (playTimer.current) clearTimeout(playTimer.current);
-      if (motionReduced || document.hidden) return;
+      if (paused || motionReduced || document.hidden) return;
       const delay = 20_000 + Math.random() * 25_000;
       playTimer.current = setTimeout(() => {
         if (!lockUntil.current && Date.now() - activityAt.current > 12_000) {
@@ -283,10 +290,10 @@ export function VioraCompanion() {
       if (idleTimer.current) clearTimeout(idleTimer.current);
       if (playTimer.current) clearTimeout(playTimer.current);
     };
-  }, [motionReduced, pathname, state.label, transition]);
+  }, [motionReduced, pathname, paused, state.label, transition]);
 
   useEffect(() => {
-    if (motionReduced) return;
+    if (paused || motionReduced) return;
     const interval = 20_000 + Math.random() * 20_000;
     roamTimer.current = setTimeout(() => {
       const width = window.innerWidth;
@@ -301,7 +308,7 @@ export function VioraCompanion() {
       if (safe.length) { transition(reactions.fly, 1, 1900); setDock(safe[Math.floor(Math.random() * safe.length)]); }
     }, interval);
     return () => { if (roamTimer.current) clearTimeout(roamTimer.current); };
-  }, [pathname, motionReduced, transition]);
+  }, [pathname, motionReduced, paused, transition]);
 
   if (!visible) return null;
 
@@ -319,7 +326,8 @@ export function VioraCompanion() {
     lastTap.current = now;
   };
   return <aside className="viora-dock is-roaming" style={dockStyle} aria-label="Viora robot companion">
-    <div className="viora-stage" onPointerDown={reactToTap} onDoubleClick={(event) => event.preventDefault()}><Model state={state} reduced={motionReduced} paused={false} /></div>
+    <div className="viora-stage" onPointerDown={reactToTap} onDoubleClick={(event) => event.preventDefault()}><Model state={state} reduced={motionReduced} paused={paused} /></div>
+    <button className="viora-dismiss" type="button" aria-label={paused ? "Resume Viora" : "Pause Viora"} onClick={() => setPaused((value) => !value)}>{paused ? "▶" : "Ⅱ"}</button>
     <button className="viora-dismiss" type="button" aria-label="Hide Viora until the next page reload" onClick={() => setVisible(false)}>×</button>
 </aside>;
 }

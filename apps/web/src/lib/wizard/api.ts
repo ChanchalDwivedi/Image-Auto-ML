@@ -33,6 +33,8 @@ export type AnalysisEnvelope = {
       class_index: number;
       normalized_label: string;
       visual_criteria: string[];
+      search_queries: string[];
+      negative_queries: string[];
       acquisition_difficulty: string;
       complexity: string;
       target_images_min: number;

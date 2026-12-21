@@ -37,8 +37,9 @@ def get_architecture(architecture_id: str) -> ArchitectureSpec:
     raise ValueError("Unsupported architecture")
 
 
-def build_model(architecture_id: str, class_count: int, *, pretrained: bool = True) -> Any:
-    """Build a classifier with a replaced head; requires approved ML extras."""
+def build_model(architecture_id: str, class_count: int, *, pretrained: bool = True,
+                weights_path: str | None = None) -> Any:
+    """Build a classifier with a replaced head using explicit local weights."""
     if class_count < 2:
         raise ValueError("At least two classes are required")
     spec = get_architecture(architecture_id)
@@ -48,8 +49,16 @@ def build_model(architecture_id: str, class_count: int, *, pretrained: bool = Tr
     except ImportError as exc:
         raise RuntimeError("PyTorch and torchvision are not installed") from exc
     builder: Callable[..., Any] = getattr(models, spec.torchvision_builder)
-    weights = getattr(models, spec.weights_enum.split(".")[0]).DEFAULT if pretrained else None
-    model = builder(weights=weights)
+    if pretrained and not weights_path:
+        raise RuntimeError("Approved local pretrained weights_path is required; no download is permitted")
+    model = builder(weights=None)
+    if pretrained:
+        import torch
+        checkpoint = torch.load(weights_path, map_location="cpu", weights_only=True)
+        state = checkpoint.get("state_dict", checkpoint) if isinstance(checkpoint, dict) else checkpoint
+        if not isinstance(state, dict):
+            raise RuntimeError("Pretrained checkpoint does not contain a state dictionary")
+        model.load_state_dict(state, strict=True)
     if architecture_id == "ResNet50":
         model.fc = nn.Linear(model.fc.in_features, class_count)
     elif architecture_id == "MobileNetV3-Large":
