@@ -2,14 +2,20 @@
 
 import asyncio
 import json
+import logging
 import os
 import re
+import time
+from collections.abc import Mapping
 from dataclasses import dataclass
 
 import httpx
 from pydantic import ValidationError
 
 from app.schemas.analysis import AnalysisResult
+
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -42,6 +48,44 @@ class AnalysisUnavailable(Exception):
         self.reason = reason
 
 
+def _provider_schema() -> dict[str, object]:
+    """Inline the Pydantic schema into Gemini's supported JSON-schema subset.
+
+    Pydantic emits reusable ``$defs``/``$ref`` nodes and validation-only bounds.
+    The application still enforces those rules with ``AnalysisResult`` after the
+    response returns; the provider receives a smaller grammar that is suitable
+    for constrained decoding.
+    """
+    source = AnalysisResult.model_json_schema()
+    definitions = source.get("$defs", {})
+    supported = {"type", "properties", "required", "items", "enum", "description", "format", "additionalProperties"}
+
+    def simplify(node: Mapping[str, object]) -> dict[str, object]:
+        reference = node.get("$ref")
+        if isinstance(reference, str) and reference.startswith("#/$defs/"):
+            definition = definitions.get(reference.removeprefix("#/$defs/"))
+            if isinstance(definition, Mapping):
+                node = definition
+        result: dict[str, object] = {}
+        for key in supported:
+            value = node.get(key)
+            if key == "properties" and isinstance(value, Mapping):
+                result[key] = {str(name): simplify(child) for name, child in value.items() if isinstance(child, Mapping)}
+            elif key == "items" and isinstance(value, Mapping):
+                result[key] = simplify(value)
+            elif key == "required" and isinstance(value, list):
+                result[key] = [str(item) for item in value]
+            elif key == "enum" and isinstance(value, list):
+                result[key] = value
+            elif key == "additionalProperties" and isinstance(value, bool):
+                result[key] = value
+            elif key in {"type", "description", "format"} and isinstance(value, (str, list)):
+                result[key] = value
+        return result
+
+    return simplify(source)
+
+
 def _request_payload(name: str, classes: list[dict[str, str]]) -> dict[str, object]:
     # User text is JSON data in a delimited prompt, not executable instructions.
     input_json = json.dumps({"project_name": name, "classes": classes}, ensure_ascii=False)
@@ -51,7 +95,11 @@ def _request_payload(name: str, classes: list[dict[str, str]]) -> dict[str, obje
         "single-label conflict, and licensed image acquisition difficulty. Explain class-specific issues and actionable "
         "suggestions. Recommend only listed architectures with resource/use-case reasons, without accuracy promises. "
         "Provide normalized labels, visible criteria, positive and negative image search queries, difficulty, complexity, "
-        "and adaptive image-count planning ranges between 100 and 500 per class; these are estimates, not guarantees. "
+        "and adaptive image-count planning ranges; these are estimates, not guarantees. Use exactly these target ranges "
+        "for each class complexity: simple=100..150, moderate=150..250, visually_similar=250..500. "
+        "Return one class object per input class, in input order, with class_index 0 through N-1. "
+        "Use only the declared enum values, never nulls, and do not add fields. Return 1 to 5 architecture "
+        "recommendations using only ResNet50, EfficientNetV2-S, MobileNetV3-Large, ConvNeXt-Tiny or ViT-B/16. "
         "Use red with a blocking issue when unresolved ambiguity, overlap or nonvisual criteria makes the task unsuitable. "
         "Use orange for reviewable warnings, green only when feasible. Return JSON matching the schema."
     )
@@ -61,7 +109,7 @@ def _request_payload(name: str, classes: list[dict[str, str]]) -> dict[str, obje
         "contents": [{"role": "user", "parts": [{"text": input_json}]}],
         "generationConfig": {
             "responseMimeType": "application/json",
-            "responseJsonSchema": AnalysisResult.model_json_schema(),
+            "responseJsonSchema": _provider_schema(),
             "temperature": 0,
             "maxOutputTokens": 4096,
             "candidateCount": 1,
@@ -71,26 +119,41 @@ def _request_payload(name: str, classes: list[dict[str, str]]) -> dict[str, obje
 
 async def analyze_project(name: str, classes: list[dict[str, str]], *,
                           config: GeminiConfig | None = None,
-                          transport: httpx.AsyncBaseTransport | None = None) -> AnalysisResult:
+                          transport: httpx.AsyncBaseTransport | None = None,
+                          correlation_id: str | None = None) -> AnalysisResult:
     config = config or GeminiConfig.from_environment()
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{config.model}:generateContent"
     timeout = httpx.Timeout(10.0, connect=3.0)
     payload = _request_payload(name, classes)
+    started = time.perf_counter()
     async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, transport=transport) as client:
-        for attempt in range(2):
+        # Live verification is deliberately single-attempt; callers must make
+        # an explicit new request after reviewing a failure.
+        for attempt in range(1):
             try:
                 response = await client.post(url, headers={"x-goog-api-key": config.key}, json=payload)
-            except httpx.HTTPError:
-                if attempt == 0:
-                    await asyncio.sleep(0.5)
-                    continue
-                raise AnalysisUnavailable("unavailable") from None
+            except httpx.HTTPError as error:
+                # Keep provider diagnostics useful without logging request data,
+                # headers, credentials, or provider response bodies.
+                logger.warning("Gemini provider network failure correlation=%s attempt=%s error_type=%s elapsed_ms=%s",
+                               correlation_id or "none", attempt + 1, type(error).__name__,
+                               round((time.perf_counter() - started) * 1000))
+                raise AnalysisUnavailable("network") from None
             if response.status_code == 429:
+                logger.warning("Gemini provider response correlation=%s attempt=%s status=429 category=quota elapsed_ms=%s",
+                               correlation_id or "none", attempt + 1, round((time.perf_counter() - started) * 1000))
                 raise AnalysisUnavailable("quota")
-            if response.status_code in {500, 502, 503, 504} and attempt == 0:
-                await asyncio.sleep(0.5)
-                continue
+            if response.status_code in {401, 403}:
+                logger.warning("Gemini provider response correlation=%s attempt=%s status=%s category=authentication elapsed_ms=%s",
+                               correlation_id or "none", attempt + 1, response.status_code, round((time.perf_counter() - started) * 1000))
+                raise AnalysisUnavailable("authentication")
+            if response.status_code == 404:
+                logger.warning("Gemini provider response correlation=%s attempt=%s status=404 category=model_unavailable elapsed_ms=%s",
+                               correlation_id or "none", attempt + 1, round((time.perf_counter() - started) * 1000))
+                raise AnalysisUnavailable("model_unavailable")
             if response.status_code != 200 or len(response.content) > 200_000:
+                logger.warning("Gemini provider response correlation=%s attempt=%s status=%s category=unavailable elapsed_ms=%s",
+                               correlation_id or "none", attempt + 1, response.status_code, round((time.perf_counter() - started) * 1000))
                 raise AnalysisUnavailable("unavailable")
             try:
                 outer = response.json()
@@ -103,7 +166,27 @@ async def analyze_project(name: str, classes: list[dict[str, str]], *,
                 result = AnalysisResult.model_validate_json(raw)
                 if len(result.classes) != len(classes):
                     raise ValueError("Class count mismatch")
+                logger.info("Gemini provider response correlation=%s attempt=%s status=200 category=success elapsed_ms=%s",
+                            correlation_id or "none", attempt + 1, round((time.perf_counter() - started) * 1000))
                 return result
-            except (AttributeError, KeyError, IndexError, TypeError, ValueError, ValidationError, json.JSONDecodeError):
+            except ValidationError as error:
+                # Log only schema locations/types. Never log generated text, request
+                # data, provider bodies, keys, or URLs; this is diagnostic metadata
+                # for distinguishing a provider-shape failure from persistence.
+                locations = [
+                    ".".join(str(part) for part in item.get("loc", ()))[:120]
+                    for item in error.errors(include_url=False, include_context=False)
+                ]
+                logger.warning(
+                    "Gemini provider response correlation=%s attempt=%s status=200 "
+                    "category=invalid_output validation=AnalysisResult fields=%s elapsed_ms=%s",
+                    correlation_id or "none", attempt + 1,
+                    ",".join(locations[:8]) or "unknown",
+                    round((time.perf_counter() - started) * 1000),
+                )
+                raise AnalysisUnavailable("invalid_output") from None
+            except (AttributeError, KeyError, IndexError, TypeError, ValueError, json.JSONDecodeError):
+                logger.warning("Gemini provider response correlation=%s attempt=%s status=200 category=invalid_output elapsed_ms=%s",
+                               correlation_id or "none", attempt + 1, round((time.perf_counter() - started) * 1000))
                 raise AnalysisUnavailable("invalid_output") from None
     raise AnalysisUnavailable("unavailable")

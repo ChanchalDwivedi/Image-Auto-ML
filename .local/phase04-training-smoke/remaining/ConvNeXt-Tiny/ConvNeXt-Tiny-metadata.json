@@ -1,0 +1,56 @@
+{
+  "architecture": "ConvNeXt-Tiny",
+  "artifact_path": "D:\\Hackathon\\Image Auto ML\\.local\\phase04-training-smoke\\remaining\\ConvNeXt-Tiny\\ConvNeXt-Tiny-best.pt",
+  "artifact_sha256": "1f94a03c683f87d152dcf5810e3b8bde3c46ceede6b7bfc334dc9c84d5c131ba",
+  "artifact_size_bytes": 111347507,
+  "best_epoch": 1,
+  "class_map": {
+    "cat": 0,
+    "dog": 1
+  },
+  "config": {
+    "batch_size": 8,
+    "device": "cpu",
+    "freeze_backbone_epochs": 1,
+    "learning_rate": 0.0003,
+    "max_epochs": 1,
+    "num_workers": 0,
+    "patience": 1,
+    "seed": 42
+  },
+  "duration_seconds": 5.844,
+  "history": [
+    {
+      "epoch": 1.0,
+      "train_accuracy": 0.25,
+      "train_loss": 0.7909930050373077,
+      "validation_accuracy": 0.0,
+      "validation_loss": 0.8653450012207031
+    }
+  ],
+  "parameter_count": 27821666,
+  "preprocess": {
+    "display_name": "ConvNeXt-Tiny",
+    "id": "ConvNeXt-Tiny",
+    "input_size": [
+      224,
+      224
+    ],
+    "normalization_mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "normalization_std": [
+      0.229,
+      0.224,
+      0.225
+    ],
+    "torchvision_builder": "convnext_tiny",
+    "weight_license": "Apache-2.0",
+    "weight_version": "torchvision-default",
+    "weights_enum": "ConvNeXt_Tiny_Weights.DEFAULT"
+  },
+  "test_accuracy": 0.0,
+  "trainable_parameter_count": 3074
+}

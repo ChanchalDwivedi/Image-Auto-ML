@@ -1,0 +1,56 @@
+{
+  "architecture": "ViT-B/16",
+  "artifact_path": "D:\\Hackathon\\Image Auto ML\\.local\\phase04-training-smoke\\remaining\\ViT-B_16\\ViT-B_16-best.pt",
+  "artifact_sha256": "5a527a8cb8c2f039c75fe1550e2ff8d5c08e644727f1adecf0eb061a8f15c290",
+  "artifact_size_bytes": 343254089,
+  "best_epoch": 1,
+  "class_map": {
+    "cat": 0,
+    "dog": 1
+  },
+  "config": {
+    "batch_size": 8,
+    "device": "cpu",
+    "freeze_backbone_epochs": 1,
+    "learning_rate": 0.0003,
+    "max_epochs": 1,
+    "num_workers": 0,
+    "patience": 1,
+    "seed": 42
+  },
+  "duration_seconds": 19.024,
+  "history": [
+    {
+      "epoch": 1.0,
+      "train_accuracy": 0.75,
+      "train_loss": 0.5906501114368439,
+      "validation_accuracy": 1.0,
+      "validation_loss": 0.327420711517334
+    }
+  ],
+  "parameter_count": 85800194,
+  "preprocess": {
+    "display_name": "ViT-B/16",
+    "id": "ViT-B/16",
+    "input_size": [
+      224,
+      224
+    ],
+    "normalization_mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "normalization_std": [
+      0.229,
+      0.224,
+      0.225
+    ],
+    "torchvision_builder": "vit_b_16",
+    "weight_license": "BSD-3-Clause",
+    "weight_version": "torchvision-default",
+    "weights_enum": "ViT_B_16_Weights.DEFAULT"
+  },
+  "test_accuracy": 0.5,
+  "trainable_parameter_count": 1538
+}

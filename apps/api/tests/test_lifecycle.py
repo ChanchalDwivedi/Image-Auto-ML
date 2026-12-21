@@ -1,4 +1,4 @@
-"""Lifecycle route validation, ownership dependency, and fail-closed retraining."""
+"""Lifecycle route validation, ownership dependency, and retraining admission."""
 
 from datetime import datetime, timezone
 import os
@@ -14,27 +14,34 @@ from app.core.auth import VerifiedIdentity, require_identity
 from app.core.config import Settings, get_settings
 from app.main import app
 from app.core.lifecycle import expiry_status, reconcile_stale_job, rename_project, request_deletion, run_history
-from app.core.processing import request_transition
+from app.core.processing import create_retraining_job, request_transition
 
 USER = UUID("11111111-1111-4111-8111-111111111111")
 PROJECT = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
 RUN = UUID("bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb")
 
 
-def test_lifecycle_requires_identity_and_retrain_fails_truthfully(monkeypatch):
+def test_lifecycle_requires_identity_and_retrain_is_idempotent(monkeypatch):
     client = TestClient(app)
     assert client.get(f"/api/v1/projects/{PROJECT}/runs").status_code == 401
     app.dependency_overrides[require_identity] = lambda: VerifiedIdentity(user_id=USER, email="test@example.org")
     app.dependency_overrides[get_settings] = lambda: Settings()
     try:
-        def own_project(_settings, user_id, project_id):
-            assert user_id == USER and project_id == PROJECT
-            return {"name": "My project"}
-
-        monkeypatch.setattr("app.api.v1.lifecycle.read_own_project", own_project)
-        response = client.post(f"/api/v1/projects/{PROJECT}/retrain")
-        assert response.status_code == 503
-        assert response.json() == {"detail": "Retraining worker is not available yet"}
+        import app.api.v1.lifecycle as lifecycle_api
+        monkeypatch.setattr(lifecycle_api, "create_retraining_job", lambda *_args: {
+            "id": RUN, "project_id": PROJECT, "status": "queued", "stage": "queued",
+            "_existing": False,
+        })
+        monkeypatch.setattr(lifecycle_api, "celery_app", object())
+        monkeypatch.setattr(lifecycle_api, "enqueue_processing", lambda *_args: "task-1")
+        monkeypatch.setattr(lifecycle_api, "mark_dispatch_published", lambda *_args: None)
+        response = client.post(f"/api/v1/projects/{PROJECT}/retrain",
+                               headers={"Idempotency-Key": "retrain-probe"})
+        assert response.status_code == 202
+        assert response.json()["task_id"] == "task-1"
+        monkeypatch.setattr(lifecycle_api, "read_own_project", lambda _settings, uid, pid: {
+            "name": "My project"
+        })
         wrong_name = client.delete(f"/api/v1/projects/{PROJECT}?expected_revision=1",
                                    headers={"X-Confirm-Project-Name": "Someone else's project"})
         assert wrong_name.status_code == 409
@@ -140,4 +147,44 @@ def test_disposable_postgres_lifecycle_ownership_and_truthful_cancel():
     finally:
         with engine.begin() as connection:
             connection.execute(text("DELETE FROM public.projects WHERE id = :id"), {"id": project_id})
+        engine.dispose()
+
+
+def test_disposable_postgres_retraining_preserves_history_and_queues_new_job():
+    url = os.getenv("TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("Set TEST_DATABASE_URL to a disposable migrated Postgres database")
+    settings = Settings(database_url=url)
+    owner, project_id, original_job = uuid4(), uuid4(), uuid4()
+    engine = create_engine(os.getenv("TEST_DATABASE_ADMIN_URL", url))
+    with engine.begin() as connection:
+        connection.execute(text("""
+            INSERT INTO auth.users (id, raw_user_meta_data)
+            VALUES (:owner, CAST(:metadata AS jsonb))
+        """), {"owner": owner, "metadata": '{"full_name":"Retrain owner"}'})
+        connection.execute(text("""
+            INSERT INTO public.projects (id, owner_id, name, status, selected_architectures)
+            VALUES (:id, :owner, 'Retrain project', 'completed', ARRAY['ResNet50']::text[])
+        """), {"id": project_id, "owner": owner})
+        connection.execute(text("""
+            INSERT INTO public.processing_jobs
+              (id, project_id, idempotency_key, status, stage, input_snapshot, finished_at)
+            VALUES (:id, :project_id, 'original-run', 'completed', 'completed',
+                    CAST(:snapshot AS jsonb), now())
+        """), {"id": original_job, "project_id": project_id,
+               "snapshot": '{"classes":[{"name":"Cat","description":"cat"}],"architectures":["ResNet50"]}'})
+    try:
+        created = create_retraining_job(settings, owner, project_id, "retrain-once")
+        assert created["status"] == "queued"
+        assert created["id"] != original_job
+        with engine.connect() as connection:
+            project_status = connection.execute(text(
+                "SELECT status FROM public.projects WHERE id = :id"), {"id": project_id}).scalar_one()
+            job_count = connection.execute(text(
+                "SELECT count(*) FROM public.processing_jobs WHERE project_id = :id"), {"id": project_id}).scalar_one()
+        assert project_status == "queued"
+        assert job_count == 2
+    finally:
+        with engine.begin() as connection:
+            connection.execute(text("DELETE FROM auth.users WHERE id = :owner"), {"owner": owner})
         engine.dispose()

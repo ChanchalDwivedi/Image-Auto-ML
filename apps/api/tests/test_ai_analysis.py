@@ -2,11 +2,12 @@
 
 import json
 import asyncio
+from uuid import UUID
 
 import httpx
 import pytest
 
-from app.ai.gemini import AnalysisUnavailable, GeminiConfig, analyze_project
+from app.ai.gemini import AnalysisUnavailable, GeminiConfig, _provider_schema, analyze_project
 from app.schemas.analysis import AnalysisResult
 
 
@@ -43,7 +44,10 @@ def test_scenario_contract_with_mocked_provider(case, names, feasibility, kind):
         body = json.loads(request.content)
         assert body["generationConfig"]["responseMimeType"] == "application/json"
         assert body["generationConfig"]["responseJsonSchema"]["type"] == "object"
-        assert body["systemInstruction"]["parts"][0]["text"].startswith("Analyze a proposed")
+        instruction = body["systemInstruction"]["parts"][0]["text"]
+        assert instruction.startswith("Analyze a proposed")
+        assert "simple=100..150, moderate=150..250, visually_similar=250..500" in instruction
+        assert "class_index 0 through N-1" in instruction
         assert names[0] in body["contents"][0]["parts"][0]["text"]
         return httpx.Response(200, json={"candidates": [{"finishReason": "STOP",
             "content": {"parts": [{"text": json.dumps(result_for(case, feasibility, kind))}]}}]})
@@ -51,6 +55,48 @@ def test_scenario_contract_with_mocked_provider(case, names, feasibility, kind):
                                          config=GeminiConfig("test-key", "gemini-test"), transport=httpx.MockTransport(handler)))
     assert output.feasibility == feasibility
     assert len(seen) == 1
+
+
+def test_provider_schema_is_inlined_and_keeps_server_validation():
+    schema = _provider_schema()
+    serialized = json.dumps(schema)
+    assert "$ref" not in serialized and "$defs" not in serialized
+    assert "minLength" not in serialized and "maxLength" not in serialized
+    assert schema["type"] == "object"
+    assert "classes" in schema["required"]
+
+
+def test_authenticated_analysis_handler_persists_mocked_result(monkeypatch):
+    from app.api.v1 import projects as projects_api
+    from app.core.auth import VerifiedIdentity
+    from app.core.config import Settings
+
+    project_id = UUID("22222222-2222-4222-8222-222222222222")
+    user_id = UUID("11111111-1111-4111-8111-111111111111")
+    snapshot = {"name": "Cat Dog", "classes": [
+        {"name": "Cat", "description": "Visible feline anatomy, fur, whiskers and ears."},
+        {"name": "Dog", "description": "Visible canine anatomy, fur, snout and ears."},
+    ], "input_version": 1, "fingerprint": "fingerprint"}
+    result = AnalysisResult.model_validate(result_for("Cat/Dog", "green"))
+    saved = {"id": project_id, "input_version": 1, "fingerprint": "fingerprint",
+             "model": "gemini-test", "result": result.model_dump(), "confirmed_at": None}
+    persisted = []
+    monkeypatch.setattr(projects_api.GeminiConfig, "from_environment", classmethod(lambda cls: GeminiConfig("test-key", "gemini-test")))
+    monkeypatch.setattr(projects_api, "begin_analysis", lambda *_: (None, snapshot))
+    async def mocked_analyze(*args, **kwargs):
+        assert kwargs["correlation_id"]
+        return result
+    monkeypatch.setattr(projects_api, "analyze_project", mocked_analyze)
+    def mocked_store(*args):
+        persisted.append(args)
+        return saved
+    monkeypatch.setattr(projects_api, "store_analysis", mocked_store)
+
+    response = asyncio.run(projects_api.post_analysis(
+        project_id, VerifiedIdentity(user_id, "owner@example.org"), Settings()))
+    assert response.id == project_id
+    assert response.result.feasibility == "green"
+    assert persisted and persisted[0][2] == project_id
 
 
 def test_quota_and_untrusted_output_fail_closed():
@@ -64,6 +110,15 @@ def test_quota_and_untrusted_output_fail_closed():
                                         transport=httpx.MockTransport(lambda _: response)))
         assert error.value.reason == expected
         assert "secret provider detail" not in str(error.value)
+
+
+def test_provider_failure_categories_are_safe_and_actionable():
+    inputs = [{"name": name, "description": "A visible description of the subject"} for name in ["Cat", "Dog"]]
+    for status, expected in ((401, "authentication"), (403, "authentication"), (404, "model_unavailable"), (502, "unavailable")):
+        with pytest.raises(AnalysisUnavailable) as error:
+            asyncio.run(analyze_project("Pets", inputs, config=GeminiConfig("test-key", "gemini-test"),
+                                        transport=httpx.MockTransport(lambda _, status=status: httpx.Response(status))))
+        assert error.value.reason == expected
 
 
 def test_missing_owner_free_quota_confirmation_fails_closed(monkeypatch):
@@ -82,18 +137,16 @@ def test_direct_config_rejects_unsafe_model_and_header_value():
         assert error.value.reason == "unconfigured"
 
 
-def test_provider_retry_is_bounded_and_quota_is_not_retried():
+def test_provider_retries_are_disabled_and_quota_is_not_retried():
     inputs = [{"name": name, "description": "A visible description of the subject"} for name in ["Cat", "Dog"]]
     calls = []
     def retry_handler(request: httpx.Request) -> httpx.Response:
         calls.append(request)
-        if len(calls) == 1:
-            return httpx.Response(503)
-        return httpx.Response(200, json={"candidates": [{"finishReason": "STOP",
-            "content": {"parts": [{"text": json.dumps(result_for("Cat/Dog", "green"))}]}}]})
-    output = asyncio.run(analyze_project("Pets", inputs, config=GeminiConfig("test-key", "gemini-test"),
-                                         transport=httpx.MockTransport(retry_handler)))
-    assert output.feasibility == "green" and len(calls) == 2
+        return httpx.Response(503)
+    with pytest.raises(AnalysisUnavailable) as error:
+        asyncio.run(analyze_project("Pets", inputs, config=GeminiConfig("test-key", "gemini-test"),
+                                    transport=httpx.MockTransport(retry_handler)))
+    assert error.value.reason == "unavailable" and len(calls) == 1
 
     quota_calls = []
     def quota_handler(request: httpx.Request) -> httpx.Response:
@@ -114,7 +167,7 @@ def test_timeouts_and_malformed_candidates_fail_closed():
     with pytest.raises(AnalysisUnavailable) as error:
         asyncio.run(analyze_project("Pets", inputs, config=GeminiConfig("test-key", "gemini-test"),
                                     transport=httpx.MockTransport(timeout_handler)))
-    assert error.value.reason == "unavailable" and len(calls) == 2
+        assert error.value.reason == "network" and len(calls) == 1
     for response in (
         httpx.Response(200, json={"candidates": ["not an object"]}),
         httpx.Response(200, json={"candidates": [{"finishReason": "SAFETY"}]}),
@@ -134,3 +187,31 @@ def test_generated_feasibility_and_text_must_be_coherent():
     blank["summary"] = " " * 12
     with pytest.raises(ValueError):
         AnalysisResult.model_validate(blank)
+
+
+def test_class_target_policy_is_strictly_enforced():
+    invalid = result_for("Cat/Dog", "green")
+    invalid["classes"][0]["complexity"] = "simple"
+    invalid["classes"][0]["target_images_min"] = 150
+    invalid["classes"][0]["target_images_max"] = 250
+    with pytest.raises(ValueError, match="Image targets do not match"):
+        AnalysisResult.model_validate(invalid)
+
+
+def test_invalid_provider_analysis_logs_only_safe_validation_locations(caplog):
+    inputs = [{"name": name, "description": "A visible description of the subject"}
+              for name in ["Cat", "Dog"]]
+    invalid = result_for("Cat/Dog", "green")
+    invalid["classes"][0]["target_images_min"] = 99
+    with caplog.at_level("WARNING"):
+        with pytest.raises(AnalysisUnavailable) as error:
+            asyncio.run(analyze_project(
+                "Pets", inputs, config=GeminiConfig("test-key", "gemini-test"),
+                transport=httpx.MockTransport(lambda _: httpx.Response(
+                    200, json={"candidates": [{"finishReason": "STOP", "content": {
+                        "parts": [{"text": json.dumps(invalid)}]}}]}))))
+    assert error.value.reason == "invalid_output"
+    message = " ".join(record.getMessage() for record in caplog.records)
+    assert "category=invalid_output" in message
+    assert "classes.0.target_images_min" in message
+    assert "test-key" not in message and "generativelanguage" not in message

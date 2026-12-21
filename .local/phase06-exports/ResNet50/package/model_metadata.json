@@ -1,0 +1,22 @@
+{
+  "architecture": "ResNet50",
+  "artifact_sha256": "4ae7dd5d4a72ee0a9ab7845f6eb7b5e6d1507c93827cdf9faf90306c92028679",
+  "class_count": 2,
+  "framework": "PyTorch/ONNX",
+  "onnx": {
+    "class_mapping": {
+      "cat": 0,
+      "dog": 1
+    },
+    "format": "onnx",
+    "opset": 18,
+    "preprocessing": {
+      "input_size": [
+        224,
+        224
+      ]
+    },
+    "sha256": "c4219a03f3c39b20248aa0f6137a229a6b4bc1e3ce0cb01ec89dc4aa3b1a8fab",
+    "size_bytes": 93966759
+  }
+}

@@ -8,6 +8,7 @@ from sqlalchemy import text
 
 from app.core.config import Settings
 from app.core.database import user_connection
+from app.worker.celery_app import QueueUnavailable, enqueue_processing, celery_app
 
 
 def rename_project(settings: Settings, user_id: UUID, project_id: UUID, *,
@@ -80,19 +81,33 @@ def request_deletion(settings: Settings, user_id: UUID, project_id: UUID,
                      expected_revision: int) -> dict[str, object]:
     with user_connection(settings, user_id, write=True) as connection:
         row = connection.execute(text("""
-            SELECT name, status, revision FROM public.projects
-            WHERE id = :id AND owner_id = :user_id
+            SELECT p.name, p.status, p.revision, j.status AS job_status, j.stage AS job_stage
+            FROM public.projects p
+            LEFT JOIN LATERAL (
+                SELECT status, stage
+                FROM public.processing_jobs
+                WHERE project_id = p.id
+                ORDER BY created_at DESC, id DESC
+                LIMIT 1
+            ) j ON true
+            WHERE p.id = :id AND p.owner_id = :user_id
         """), {"id": project_id, "user_id": user_id}).mappings().one_or_none()
         if row is None:
             raise HTTPException(status_code=404, detail="Project not found")
         if row["revision"] != expected_revision:
             raise HTTPException(status_code=409, detail="Project changed elsewhere. Reload before deleting")
-        if row["status"] in {"queued", "processing"}:
+        if row["status"] in {"queued", "processing"} and not (
+            row["status"] == "queued"
+            and row["job_status"] == "queued"
+            and row["job_stage"] == "cancel_requested"
+        ):
             raise HTTPException(status_code=409, detail="Cancel processing before deleting the project")
-        connection.execute(text("""
+        result = connection.execute(text("""
             UPDATE public.projects SET deleted_at = now(), revision = revision + 1,
                 updated_at = now() WHERE id = :id AND owner_id = :user_id AND revision = :revision
         """), {"id": project_id, "user_id": user_id, "revision": expected_revision})
+        if result.rowcount != 1:
+            raise HTTPException(status_code=409, detail="Project deletion was blocked by its current protected state")
     # The tombstone blocks reads immediately; private file cleanup is a worker task.
     return {"project_id": project_id, "state": "cleanup_pending"}
 
@@ -111,10 +126,20 @@ def reconcile_stale_job(settings: Settings, user_id: UUID, project_id: UUID) -> 
         if job["status"] != "processing" or not job["heartbeat_at"] or job["heartbeat_at"] > cutoff:
             return {"project_id": project_id, "reconciled": False, "status": job["status"]}
         connection.execute(text("""
-            UPDATE public.processing_jobs SET status = 'failed', stage = 'reconciliation',
-                error_code = 'stale_worker', error_message = 'Worker heartbeat stopped; retry when available',
-                finished_at = now(), updated_at = now() WHERE id = :job_id
+            UPDATE public.processing_jobs SET stage = 'reconciliation_requested',
+                activity = 'Recovery queued for worker',
+                error_code = 'stale_worker',
+                error_message = 'Worker heartbeat stopped; recovery is pending',
+                updated_at = now()
+            WHERE id = :job_id AND status = 'processing'
         """), {"job_id": job["id"]})
-        connection.execute(text("UPDATE public.projects SET status = 'failed', updated_at = now() WHERE id = :id"),
-                           {"id": project_id})
-    return {"project_id": project_id, "reconciled": True, "status": "failed"}
+    if celery_app is None:
+        return {"project_id": project_id, "reconciled": False, "recovery_pending": True,
+                "status": "processing", "reason": "worker_unavailable"}
+    try:
+        task_id = enqueue_processing(str(job["id"]), str(project_id))
+    except QueueUnavailable:
+        return {"project_id": project_id, "reconciled": False, "recovery_pending": True,
+                "status": "processing", "reason": "broker_unavailable"}
+    return {"project_id": project_id, "reconciled": False, "recovery_pending": True,
+            "status": "processing", "task_id": task_id}

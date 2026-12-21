@@ -33,7 +33,15 @@ def upgrade() -> None:
             IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'image_automl_worker') THEN
                 CREATE ROLE image_automl_worker NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
             ELSE
-                ALTER ROLE image_automl_worker NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION;
+                IF EXISTS (
+                    SELECT 1 FROM pg_roles
+                    WHERE rolname = 'image_automl_worker'
+                      AND (rolcanlogin OR rolsuper OR rolinherit OR rolcreaterole
+                           OR rolcreatedb OR rolreplication OR rolbypassrls)
+                ) THEN
+                    RAISE EXCEPTION 'image_automl_worker role already exists with unsafe attributes'
+                        USING ERRCODE = '42501';
+                END IF;
             END IF;
         END $$
     """)

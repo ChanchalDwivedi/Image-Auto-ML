@@ -10,6 +10,8 @@ from app.core.auth import VerifiedIdentity, require_identity
 from app.core.config import Settings, get_settings
 from app.core.lifecycle import (expiry_status, reconcile_stale_job, rename_project,
                                 request_deletion, run_history)
+from app.core.processing import create_retraining_job, mark_dispatch_pending, mark_dispatch_published
+from app.worker.celery_app import QueueUnavailable, celery_app, enqueue_processing
 from app.core.project_data import read_own_project
 
 router = APIRouter(prefix="/api/v1/projects", tags=["project-lifecycle"])
@@ -91,10 +93,22 @@ def reconcile(project_id: UUID, identity: VerifiedIdentity = Depends(require_ide
     return reconcile_stale_job(settings, identity.user_id, project_id)
 
 
-@router.post("/{project_id}/retrain", status_code=503)
+@router.post("/{project_id}/retrain", response_model=dict, status_code=202)
 def retrain(project_id: UUID, identity: VerifiedIdentity = Depends(require_identity),
-            settings: Settings = Depends(get_settings)) -> None:
-    read_own_project(settings, identity.user_id, project_id)
-    # The current worker raises instead of executing a run. Never enqueue
-    # a retrain that cannot preserve successful models or finish processing.
-    raise HTTPException(status_code=503, detail="Retraining worker is not available yet")
+            settings: Settings = Depends(get_settings),
+            idempotency_key: str = Header(alias="Idempotency-Key", min_length=8, max_length=128)) -> dict[str, object]:
+    job = create_retraining_job(settings, identity.user_id, project_id, idempotency_key)
+    existing = job.pop("_existing", False)
+    if existing:
+        return job
+    if celery_app is None:
+        mark_dispatch_pending(settings, identity.user_id, job["id"])
+        raise HTTPException(status_code=503, detail="Processing worker is not configured")
+    try:
+        task_id = enqueue_processing(str(job["id"]), str(project_id))
+    except QueueUnavailable:
+        mark_dispatch_pending(settings, identity.user_id, job["id"])
+        raise HTTPException(status_code=503, detail="Processing worker is not configured") from None
+    mark_dispatch_published(settings, identity.user_id, job["id"])
+    job["task_id"] = task_id
+    return job

@@ -36,6 +36,11 @@ class AnswerResponse(BaseModel):
     unavailable_reason: str | None = None
 
 
+class HistoryResponse(BaseModel):
+    session_id: UUID
+    messages: list[dict[str, str]]
+
+
 @router.post("/guest", response_model=AnswerResponse)
 def guest_faq(value: Question) -> AnswerResponse:
     # Guest requests never access project data, persistent chat, or paid provider quota.
@@ -65,3 +70,9 @@ async def ask_assistant(value: AuthQuestion, identity: VerifiedIdentity = Depend
 def remove_session(session_id: UUID, identity: VerifiedIdentity = Depends(require_identity),
                    settings: Settings = Depends(get_settings)) -> None:
     delete_session(settings, identity.user_id, session_id)
+
+
+@router.get("/sessions/{session_id}", response_model=HistoryResponse)
+def get_session(session_id: UUID, identity: VerifiedIdentity = Depends(require_identity),
+                settings: Settings = Depends(get_settings)) -> HistoryResponse:
+    return HistoryResponse(session_id=session_id, messages=history_for_user(settings, identity.user_id, session_id))

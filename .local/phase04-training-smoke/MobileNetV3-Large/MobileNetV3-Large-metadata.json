@@ -1,0 +1,63 @@
+{
+  "architecture": "MobileNetV3-Large",
+  "artifact_path": "D:\\Hackathon\\Image Auto ML\\.local\\phase04-training-smoke\\MobileNetV3-Large\\MobileNetV3-Large-best.pt",
+  "artifact_sha256": "4acc9841fae7da3ba8d41d7b15334405115b3018b8939eeaa55b46c15341f6b0",
+  "artifact_size_bytes": 17018135,
+  "best_epoch": 2,
+  "class_map": {
+    "cat": 0,
+    "dog": 1
+  },
+  "config": {
+    "batch_size": 8,
+    "device": "cpu",
+    "freeze_backbone_epochs": 1,
+    "learning_rate": 0.0003,
+    "max_epochs": 2,
+    "num_workers": 0,
+    "patience": 2,
+    "seed": 42
+  },
+  "duration_seconds": 13.427,
+  "history": [
+    {
+      "epoch": 1.0,
+      "train_accuracy": 0.625,
+      "train_loss": 0.6646910905838013,
+      "validation_accuracy": 0.5,
+      "validation_loss": 0.7199516296386719
+    },
+    {
+      "epoch": 2.0,
+      "train_accuracy": 0.875,
+      "train_loss": 0.5093615651130676,
+      "validation_accuracy": 0.5,
+      "validation_loss": 0.5982546806335449
+    }
+  ],
+  "parameter_count": 4204594,
+  "preprocess": {
+    "display_name": "MobileNetV3-Large",
+    "id": "MobileNetV3-Large",
+    "input_size": [
+      224,
+      224
+    ],
+    "normalization_mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "normalization_std": [
+      0.229,
+      0.224,
+      0.225
+    ],
+    "torchvision_builder": "mobilenet_v3_large",
+    "weight_license": "BSD-3-Clause",
+    "weight_version": "torchvision-default",
+    "weights_enum": "MobileNet_V3_Large_Weights.DEFAULT"
+  },
+  "test_accuracy": 1.0,
+  "trainable_parameter_count": 4204594
+}

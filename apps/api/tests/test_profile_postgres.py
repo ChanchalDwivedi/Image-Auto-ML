@@ -1,8 +1,5 @@
 """API-to-Postgres contract with two identities; actual Supabase Auth is separate."""
 
-import os
-from uuid import UUID
-
 import pytest
 from fastapi.testclient import TestClient
 
@@ -11,14 +8,14 @@ from app.core.config import Settings, get_settings
 from app.main import app
 
 
-@pytest.mark.parametrize("user_id,email,name", [
-    (UUID("11111111-1111-4111-8111-111111111111"), "one@example.org", "First User"),
-    (UUID("22222222-2222-4222-8222-222222222222"), "two@example.org", "Second User"),
+@pytest.mark.parametrize("user_key,email,name", [
+    ("one", "one@example.org", "First User"),
+    ("two", "two@example.org", "Second User"),
 ])
-def test_api_returns_only_current_user_from_postgres(user_id, email, name):
-    url = os.getenv("TEST_DATABASE_URL")
-    if not url:
-        pytest.skip("Set TEST_DATABASE_URL for disposable Postgres integration")
+def test_api_returns_only_current_user_from_postgres(phase02_users_and_projects, user_key, email, name):
+    fixture = phase02_users_and_projects
+    user_id = fixture[user_key]
+    url = fixture["url"]
     app.dependency_overrides[require_identity] = lambda: VerifiedIdentity(user_id=user_id, email=email)
     app.dependency_overrides[get_settings] = lambda: Settings(database_url=url)
     try:

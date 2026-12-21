@@ -41,6 +41,7 @@ export function LoginForm({ next }: { next: string }) {
         router.push("/verify-email");
         return;
       }
+      window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Login success", priority: 4, durationMs: 3200 } }));
       router.replace(safeNextPath(next));
       router.refresh();
     } catch {

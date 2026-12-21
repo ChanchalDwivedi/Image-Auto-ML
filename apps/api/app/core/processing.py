@@ -8,9 +8,11 @@ worker dependency or Valkey is not configured.
 from __future__ import annotations
 
 import json
+import os
 from datetime import datetime
 from typing import Any
 from uuid import UUID
+from uuid import uuid4
 
 from fastapi import HTTPException
 from sqlalchemy import text
@@ -38,7 +40,8 @@ def _job(connection, user_id: UUID, project_id: UUID) -> dict[str, Any]:
     return dict(row)
 
 
-def create_or_get_job(settings: Settings, user_id: UUID, project_id: UUID, idempotency_key: str) -> dict[str, Any]:
+def create_or_get_job(settings: Settings, user_id: UUID, project_id: UUID, idempotency_key: str,
+                      *, allow_terminal_retry: bool = False) -> dict[str, Any]:
     with user_connection(settings, user_id, write=True) as connection:
         project = connection.execute(text("""
             SELECT id, name, status, revision, input_version, selected_architectures FROM public.projects
@@ -76,9 +79,41 @@ def create_or_get_job(settings: Settings, user_id: UUID, project_id: UUID, idemp
             WHERE project_id = :project_id AND idempotency_key = :idempotency_key
         """), {"project_id": project_id, "idempotency_key": idempotency_key}).mappings().one_or_none()
         if existing:
+            if allow_terminal_retry and existing["status"] in {"failed", "cancelled"}:
+                # A retry reuses the idempotent retry row instead of creating an
+                # uncontrolled second active attempt. The original cancelled
+                # row remains immutable history; this row is the controlled
+                # retry record and keeps its durable event history.
+                row = connection.execute(text("""
+                    UPDATE public.processing_jobs
+                    SET status = 'queued', stage = 'queued', activity = 'Retry queued',
+                        completed_count = NULL, total_count = NULL,
+                        started_at = NULL, finished_at = NULL, heartbeat_at = now(),
+                        error_code = NULL, error_message = NULL, metrics = '{}'::jsonb,
+                        dataset_manifest_path = NULL, updated_at = now()
+                    WHERE id = :id
+                    RETURNING id, project_id, status, stage, completed_count, total_count,
+                              activity, NULL::int AS elapsed_seconds, started_at, finished_at,
+                              heartbeat_at, attempt, error_code, error_message, created_at,
+                              updated_at, metrics, dataset_manifest_path
+                """), {"id": existing["id"]}).mappings().one()
+                connection.execute(text("""
+                    UPDATE public.projects SET status = 'queued', updated_at = now()
+                    WHERE id = :project_id AND owner_id = :user_id
+                """), {"project_id": project_id, "user_id": user_id})
+                result = dict(row)
+                result["_existing"] = False
+                return result
             result = dict(existing)
             result["_existing"] = True
             return result
+        active = connection.execute(text("""
+            SELECT id FROM public.processing_jobs
+            WHERE project_id = :project_id AND status IN ('queued', 'processing')
+            LIMIT 1
+        """), {"project_id": project_id}).scalar_one_or_none()
+        if active is not None:
+            raise HTTPException(status_code=409, detail="Processing is already active")
         row = connection.execute(text("""
             INSERT INTO public.processing_jobs
               (project_id, idempotency_key, status, stage, attempt)
@@ -102,6 +137,12 @@ def create_or_get_job(settings: Settings, user_id: UUID, project_id: UUID, idemp
                   AND a.confirmed_at IS NOT NULL LIMIT 1)
             ) FROM public.projects p WHERE p.id = :project_id AND p.owner_id = :user_id
         """), {"project_id": project_id, "user_id": user_id}).scalar_one()
+        # Test-only fixture injection is process-controlled, never accepted from
+        # browser input. Without this explicit setting, the worker uses the real
+        # provider collection path.
+        fixture_manifest = os.getenv("MODULE07_FIXTURE_MANIFEST", "").strip()
+        if fixture_manifest:
+            snapshot["fixture_manifest_path"] = fixture_manifest
         connection.execute(text("UPDATE public.processing_jobs SET input_snapshot = CAST(:snapshot AS jsonb) WHERE id = :id"),
                            {"snapshot": json.dumps(snapshot, default=str), "id": row["id"]})
         connection.execute(text("""
@@ -116,6 +157,96 @@ def create_or_get_job(settings: Settings, user_id: UUID, project_id: UUID, idemp
 def read_job(settings: Settings, user_id: UUID, project_id: UUID) -> dict[str, Any]:
     with user_connection(settings, user_id) as connection:
         return _job(connection, user_id, project_id)
+
+
+def create_retraining_job(settings: Settings, user_id: UUID, project_id: UUID,
+                          idempotency_key: str) -> dict[str, Any]:
+    """Admit a new run from the latest immutable project snapshot.
+
+    Retraining is deliberately a new processing row. Existing completed or
+    failed rows remain history and their artifacts are never overwritten.
+    The request key makes a repeated browser delivery return the same admitted
+    row instead of creating a second active run.
+    """
+    with user_connection(settings, user_id, write=True) as connection:
+        project = connection.execute(text("""
+            SELECT id, status FROM public.projects
+            WHERE id = :project_id AND owner_id = :user_id AND deleted_at IS NULL
+              AND status IN ('completed', 'failed', 'cancelled')
+            FOR UPDATE
+        """), {"project_id": project_id, "user_id": user_id}).mappings().one_or_none()
+        if project is None:
+            raise HTTPException(status_code=404, detail="Project is not available for retraining")
+
+        existing = connection.execute(text("""
+            SELECT id, project_id, status, stage, completed_count, total_count, activity,
+                   NULL::int AS elapsed_seconds, started_at, finished_at, heartbeat_at,
+                   attempt, error_code, error_message, created_at, updated_at,
+                   metrics, dataset_manifest_path
+            FROM public.processing_jobs
+            WHERE project_id = :project_id AND idempotency_key = :idempotency_key
+        """), {"project_id": project_id, "idempotency_key": idempotency_key}).mappings().one_or_none()
+        if existing is not None:
+            result = dict(existing)
+            result["_existing"] = True
+            return result
+
+        active = connection.execute(text("""
+            SELECT id FROM public.processing_jobs
+            WHERE project_id = :project_id AND status IN ('queued', 'processing')
+            LIMIT 1
+        """), {"project_id": project_id}).scalar_one_or_none()
+        if active is not None:
+            raise HTTPException(status_code=409, detail="Processing is already active")
+
+        snapshot = connection.execute(text("""
+            SELECT input_snapshot FROM public.processing_jobs
+            WHERE project_id = :project_id AND input_snapshot IS NOT NULL
+            ORDER BY created_at DESC, id DESC LIMIT 1
+        """), {"project_id": project_id}).scalar_one_or_none()
+        if not snapshot:
+            raise HTTPException(status_code=409, detail="No prior processing configuration is available for retraining")
+
+        row = connection.execute(text("""
+            INSERT INTO public.processing_jobs
+              (id, project_id, idempotency_key, status, stage, attempt, input_snapshot)
+            VALUES (:id, :project_id, :idempotency_key, 'queued', 'queued', 0, CAST(:snapshot AS jsonb))
+            RETURNING id, project_id, status, stage, completed_count, total_count, activity,
+                      NULL::int AS elapsed_seconds, started_at, finished_at, heartbeat_at,
+                      attempt, error_code, error_message, created_at, updated_at,
+                      metrics, dataset_manifest_path
+        """), {"id": uuid4(), "project_id": project_id, "idempotency_key": idempotency_key,
+               "snapshot": json.dumps(snapshot, default=str)}).mappings().one()
+        connection.execute(text("""
+            UPDATE public.projects SET status = 'queued', updated_at = now()
+            WHERE id = :project_id AND owner_id = :user_id
+        """), {"project_id": project_id, "user_id": user_id})
+        result = dict(row)
+        result["_existing"] = False
+        return result
+
+
+def mark_dispatch_pending(settings: Settings, user_id: UUID, job_id: UUID) -> None:
+    """Keep a queued job durable and explicit when broker publication fails."""
+    with user_connection(settings, user_id, write=True) as connection:
+        connection.execute(text("""
+            UPDATE public.processing_jobs
+            SET stage = 'dispatch_pending', activity = 'Waiting for processing broker',
+                error_code = 'dispatch_unavailable',
+                error_message = 'Processing broker is unavailable; retry when available',
+                updated_at = now()
+            WHERE id = :job_id AND status = 'queued'
+        """), {"job_id": job_id})
+
+
+def mark_dispatch_published(settings: Settings, user_id: UUID, job_id: UUID) -> None:
+    with user_connection(settings, user_id, write=True) as connection:
+        connection.execute(text("""
+            UPDATE public.processing_jobs
+            SET stage = 'queued', activity = 'Queued for processing',
+                error_code = NULL, error_message = NULL, updated_at = now()
+            WHERE id = :job_id AND status = 'queued' AND stage = 'dispatch_pending'
+        """), {"job_id": job_id})
 
 
 def read_events(settings: Settings, user_id: UUID, project_id: UUID, after: int = 0) -> list[dict[str, Any]]:

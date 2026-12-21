@@ -1,0 +1,2 @@
+BSD-3-Clause
+CC0 fixture image metadata

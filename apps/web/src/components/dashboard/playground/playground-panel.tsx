@@ -13,7 +13,7 @@ type PlaygroundPanelProps = {
 };
 
 const MAX_BYTES = 10 * 1024 * 1024;
-const ACCEPTED = ["image/jpeg", "image/png", "image/webp"];
+const ACCEPTED = ["image/jpeg", "image/png"];
 
 export function PlaygroundPanel({ models, defaultModelId, projectId, inferencePath }: PlaygroundPanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
@@ -34,7 +34,7 @@ export function PlaygroundPanel({ models, defaultModelId, projectId, inferencePa
     setLatencyMs(null);
     setFeedback(null);
     if (!next) return;
-    if (!ACCEPTED.includes(next.type)) return setError("Choose a JPEG, PNG, or WebP image.");
+    if (!ACCEPTED.includes(next.type)) return setError("Choose a JPEG or PNG image.");
     if (next.size > MAX_BYTES) return setError("Images must be 10 MB or smaller.");
     if (preview) URL.revokeObjectURL(preview);
     setFile(next);
@@ -55,12 +55,13 @@ export function PlaygroundPanel({ models, defaultModelId, projectId, inferencePa
     window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Prediction started", priority: 4, durationMs: 0 } }));
     const started = performance.now();
     try {
-      const body = new FormData(); body.append("file", selectedFile); body.append("model_id", modelId);
-      const response = await fetch(inferencePath ?? `/dashboard/api/v1/projects/${projectId ?? ""}/models/${modelId}/playground`, { method: "POST", body, credentials: "same-origin" });
+      const [architecture, runId] = modelId.split(":");
+      if (!architecture || !runId || !projectId) throw new Error("A valid model selection is required.");
+      const response = await fetch(inferencePath ?? `/dashboard/api/v1/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(architecture)}/${encodeURIComponent(runId)}/predict`, { method: "POST", body: selectedFile, headers: { "Content-Type": selectedFile.type }, credentials: "same-origin" });
       if (!response.ok) throw new Error("Prediction was unavailable. Try again.");
-      const payload = await response.json() as { predictions?: Prediction[] };
-      if (!Array.isArray(payload.predictions)) throw new Error("The response did not contain predictions.");
-      setPredictions(payload.predictions.filter((item) => typeof item.label === "string" && Number.isFinite(item.probability)));
+      const payload = await response.json() as { predicted_class?: string; scores?: Record<string, number> };
+      if (typeof payload.predicted_class !== "string" || !payload.scores) throw new Error("The response did not contain predictions.");
+      setPredictions(Object.entries(payload.scores).map(([label, probability]) => ({ label, probability })).filter((item) => Number.isFinite(item.probability)));
       window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Prediction complete", priority: 4, durationMs: 4200 } }));
       setLatencyMs(Math.round(performance.now() - started)); setStatus("idle");
     } catch (cause) { window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Error", priority: 5, durationMs: 3200 } })); setStatus("error"); setError(cause instanceof Error ? cause.message : "Prediction failed safely."); }
@@ -74,7 +75,7 @@ export function PlaygroundPanel({ models, defaultModelId, projectId, inferencePa
       {models.map((model) => <option key={model.id} value={model.id}>{model.name} · {model.architecture}{model.runId ? ` · ${model.runId}` : ""}</option>)}
     </select>
     <div role="button" tabIndex={0} onClick={() => inputRef.current?.click()} onKeyDown={(event) => { if (event.key === "Enter" || event.key === " ") inputRef.current?.click(); }} onDragOver={(event) => event.preventDefault()} onDrop={onDrop} className="flex min-h-40 cursor-pointer flex-col items-center justify-center rounded-xl border-2 border-dashed p-5 text-center focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
-      {preview ? <Illustration src={preview} alt={`Selected ${file?.name ?? "image"}`} className="max-h-48 rounded-lg object-contain" width={640} height={480} /> : <><span className="font-medium">Drop an image here</span><span className="mt-1 text-sm text-muted-foreground">or press Enter to browse · JPEG, PNG, WebP up to 10 MB</span></>}
+      {preview ? <Illustration src={preview} alt={`Selected ${file?.name ?? "image"}`} className="max-h-48 rounded-lg object-contain" width={640} height={480} /> : <><span className="font-medium">Drop an image here</span><span className="mt-1 text-sm text-muted-foreground">or press Enter to browse · JPEG or PNG up to 10 MB</span></>}
       <input ref={inputRef} type="file" accept={ACCEPTED.join(",")} onChange={onFileChange} className="sr-only" aria-label="Choose an image" />
     </div>
     {file && <div className="flex items-center justify-between gap-3 text-sm"><span className="truncate">{file.name}</span><button type="button" className="underline" onClick={() => { if (preview) URL.revokeObjectURL(preview); setFile(null); setPreview(null); setPredictions([]); }}>Remove</button></div>}

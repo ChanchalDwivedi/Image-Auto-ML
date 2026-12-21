@@ -1,0 +1,22 @@
+{
+  "architecture": "ConvNeXt-Tiny",
+  "artifact_sha256": "1684a123afd2da30f6082b071e7897ceb8b7df71d4e5a25aa50397d1a0e4dcf5",
+  "class_count": 2,
+  "framework": "PyTorch/ONNX",
+  "onnx": {
+    "class_mapping": {
+      "cat": 0,
+      "dog": 1
+    },
+    "format": "onnx",
+    "opset": 18,
+    "preprocessing": {
+      "input_size": [
+        224,
+        224
+      ]
+    },
+    "sha256": "10ffec81ac95f190514fb530e8cde9f3c73fcd6c5bf5569f124df230f03b2957",
+    "size_bytes": 111371178
+  }
+}

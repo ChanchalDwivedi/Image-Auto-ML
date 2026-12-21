@@ -48,6 +48,7 @@ export function RegisterForm() {
         return;
       }
       try { sessionStorage.setItem("image-automl-pending-email", values.email); } catch { /* Storage may be blocked. */ }
+      window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Registration success", priority: 4, durationMs: 3200 } }));
       router.push("/verify-email");
     } catch (cause) {
       setError(process.env.NODE_ENV === "development" && cause instanceof Error ? cause.message : "Registration could not be started. Please try again later.");

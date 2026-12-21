@@ -8,6 +8,7 @@ import { Illustration } from "@/components/illustration";
 import { analyzeDraft, confirmAnalysis, createDraft, getDraft, updateDraft, wizardError, type AnalysisEnvelope, type DraftResponse } from "@/lib/wizard/api";
 import { ARCHITECTURES, cleanInputs, fromApiArchitectures, initialInputs, validateArchitectures, validateForDraft, type FieldErrors, type WizardInputs } from "@/lib/wizard/validation";
 import { dashboardRequest } from "@/lib/dashboard/client-api";
+import { browserAuth } from "@/lib/auth/browser";
 
 const steps = ["Define your project", "Intelligent analysis", "Choose architectures", "Review & start"];
 
@@ -29,16 +30,36 @@ export default function NewProjectPage() {
   const [busy, setBusy] = useState(false);
   const [analysisBusy, setAnalysisBusy] = useState(false);
   const [submitBusy, setSubmitBusy] = useState(false);
+  const [localDraftKey, setLocalDraftKey] = useState<string | null>(null);
 
   useEffect(() => {
-    const queryId = new URLSearchParams(window.location.search).get("draft");
-    const storedId = sessionStorage.getItem("clasviora-active-draft");
-    const id = queryId || storedId;
-    if (!id) return;
-    getDraft(id).then((loaded) => {
-      setDraft(loaded); setInputs(initialFromDraft(loaded)); setAnalysis(loaded.analysis);
-      if (loaded.analysis?.confirmed_at) setStep(1);
-    }).catch(() => { sessionStorage.removeItem("clasviora-active-draft"); });
+    let active = true;
+    async function restore() {
+      const auth = browserAuth();
+      const { data } = auth ? await auth.auth.getUser() : { data: { user: null } };
+      if (!active) return;
+      const userId = data.user?.id;
+      const userDraftKey = userId ? `clasviora-local-draft:${userId}` : null;
+      setLocalDraftKey(userDraftKey);
+      const queryId = new URLSearchParams(window.location.search).get("draft");
+      const storedId = sessionStorage.getItem("clasviora-active-draft");
+      const id = queryId || storedId;
+      if (!id) {
+        if (!userDraftKey) return;
+        try {
+          const local = JSON.parse(localStorage.getItem(userDraftKey) ?? "null") as { inputs?: WizardInputs; step?: number } | null;
+          if (local?.inputs) { setInputs(local.inputs); setStep(typeof local.step === "number" ? Math.max(0, Math.min(3, local.step)) : 0); setNotice("A local draft was restored. It has not been synchronized."); }
+        } catch { /* Invalid local drafts are ignored. */ }
+        return;
+      }
+      getDraft(id).then((loaded) => {
+        if (!active) return;
+        setDraft(loaded); setInputs(initialFromDraft(loaded)); setAnalysis(loaded.analysis);
+        if (loaded.analysis?.confirmed_at) setStep(1);
+      }).catch(() => { sessionStorage.removeItem("clasviora-active-draft"); });
+    }
+    void restore();
+    return () => { active = false; };
   }, []);
 
   const currentErrors = useMemo(() => ({ ...validateForDraft(inputs), ...(step === 2 ? validateArchitectures(inputs) : {}) }), [inputs, step]);
@@ -46,7 +67,13 @@ export default function NewProjectPage() {
   const analysisConfirmed = Boolean(analysis?.confirmed_at && analysis.input_version === draft?.input_version);
 
   function updateInput<K extends keyof WizardInputs>(key: K, value: WizardInputs[K]) {
-    setInputs((current) => ({ ...current, [key]: value }));
+    setInputs((current) => {
+      const next = { ...current, [key]: value };
+      if (localDraftKey) {
+        try { localStorage.setItem(localDraftKey, JSON.stringify({ inputs: next, step })); } catch { /* Local drafts are best effort. */ }
+      }
+      return next;
+    });
     setNotice(null);
     if (key === "name" || key === "classes") { setAnalysis(null); if (draft) setDraft({ ...draft, analysis: null }); }
   }
@@ -57,10 +84,12 @@ export default function NewProjectPage() {
       const created = await createDraft(cleaned);
       setDraft(created); setInputs(initialFromDraft(created)); setAnalysis(created.analysis);
       sessionStorage.setItem("clasviora-active-draft", created.id);
+      if (localDraftKey) localStorage.removeItem(localDraftKey);
       window.history.replaceState(null, "", `/dashboard/projects/new?draft=${created.id}`);
       return created;
     }
     const saved = await updateDraft(draft.id, draft.revision, cleaned);
+    if (localDraftKey) localStorage.removeItem(localDraftKey);
     setDraft(saved); setInputs(initialFromDraft(saved)); setAnalysis(saved.analysis);
     return saved;
   }

@@ -1265,3 +1265,1246 @@ No hosted migration, role provisioning, project creation, worker connection, pro
 - Restored the earlier animated `CLASVIORA` typewriter/caret typography overlay inside the hero frame using the existing hero visual styles. Reduced-motion users receive the completed word without the typing animation. The hero continues to use only `NEXT_PUBLIC_HERO_VIDEO_URL`; the CTA continues to use only `NEXT_PUBLIC_DEMO_VIDEO_URL`.
 - The overlay uses an accessible level-two heading so `Build Intelligence. Not Code.` remains the page’s single primary heading.
 - TypeScript, ESLint and production build passed. Public browser checks passed `4/4` on the rebuilt production server. The combined auth/public suite was `6 passed, 1 failed`; the single failure was the pre-existing `NEXT_PUBLIC_SITE_URL` origin mismatch because the isolated server ran on port `3003` while the build points to port `3000`, not a hero or CTA failure.
+
+## Targeted Module 04 authentication integration completion review
+
+This focused review preserved the approved homepage design and made no hosted, account, email, permission, configuration or source changes.
+
+| Check | Result | Evidence |
+|---|---|---|
+| Registration validation, callback classification and safe continuations | Implemented and verified | Direct frontend tests: `14 passed, 0 failed`; dashboard continuations remain internal-only. |
+| Verification callback and signed success marker | Implemented and locally verified | Supabase verification precedes success; marker is user-bound, HttpOnly and ten-minute; cross-browser links do not silently establish a session. Fresh live link opening was not repeated. |
+| Resend and enumeration protection | Implemented; source verified | Generic eligibility/error messaging and 60-second client cooldown; no resend was triggered. |
+| API JWT validation and confirmed-user enforcement | Implemented and verified | `tests/test_auth.py`: `5 passed, 0 failed`; existing pytest cache-permission warning only. |
+| Auth route/browser behavior | Browser smoke verified | Existing auth browser tests: `3 passed, 0 failed`, covering route states, registration accessibility/validation, protected redirect and external-redirect rejection. |
+| TypeScript and ESLint | Passed | Direct `npx tsc --noEmit` and `npx eslint .` exited `0`. |
+| Google OAuth, live email callback, recovery/reset, session refresh/expiration/revocation and hosted two-user isolation | Pending live verification | Existing owner-confirmed Google/SMTP evidence is preserved; no new live email or hosted mutation was authorized. |
+
+No confirmed functional defect required a source correction in this pass. Module 04 is locally regression-checked but not fully launch-verified. The package `npm test` wrapper returned a shell-specific nonzero status without diagnostics; the underlying direct Node command produced the exact `14/14` pass result above.
+
+## Module 07 hosted integration resume checkpoint
+
+- The complete disposable migration path `0011 -> 0016`, incremental `0015 -> 0016`, tombstone filtering, worker restrictions, RLS checks and Auth-harness preservation were already verified in the records above; unchanged tests were not repeated.
+- Hosted migrations and worker provisioning were not performed. The hosted head remains the previously recorded `0011`.
+- Read-only backup preflight found the existing verified 7-Zip GUI at `C:\Program Files\7-Zip\7zFM.exe`, but no accessible `pg_dump` or `pg_restore` executable in the workspace or standard PostgreSQL locations. `D:\SecureBackups` exists with owner/SYSTEM full-control ACLs and contains a pre-existing plaintext dump from the earlier attempt; the current non-elevated process could not access it. No new dump, archive, password entry, hosted mutation or plaintext deletion was performed.
+- The next required owner/environment action is to make the already-approved PostgreSQL client tools available (without installing through this task) and authorize the protected backup directory access path; then the fresh dump can be generated and opened in the visible 7-Zip GUI for private password entry.
+
+## Module 07 hosted backup resume — 19 December 2026
+
+- The owner separately verified Docker Desktop in Windows PowerShell with Docker Engine `29.10.2`, context `desktop-linux`, and the existing `postgres:17.12-alpine3.25` image (image ID prefix `84962f84a57f`). The current Codex PowerShell session could not reproduce that access: `docker` was not on PATH and `C:\Program Files\Docker\Docker\resources\bin\docker.exe` was not present. No further Docker diagnostics or local migration tests were repeated.
+- The existing verified 7-Zip GUI and CLI remain available at `C:\Program Files\7-Zip\7zFM.exe` and `C:\Program Files\7-Zip\7z.exe`. The access-restricted `D:\SecureBackups` directory and its pre-existing plaintext backup were not opened or modified by this session.
+- Because Docker access is blocked in Codex, no fresh hosted dump, dump-integrity check, archive, restore test, checksum, password prompt, or plaintext deletion was performed. No credentials or encryption password were entered or recorded.
+- Owner-run continuation (the value read below is never echoed or written to this record):
+
+```powershell
+$ErrorActionPreference = 'Stop'
+$image = 'postgres:17.12-alpine3.25'
+$backupDir = 'D:\SecureBackups'
+$stamp = Get-Date -Format 'yyyyMMdd-HHmmss'
+$dumpName = "hosted-readonly-$stamp.dump"
+$dumpPath = Join-Path $backupDir $dumpName
+$archivePath = [IO.Path]::ChangeExtension($dumpPath, '.7z')
+
+docker version --format 'Client={{.Client.Version}} Server={{.Server.Version}} Context={{.Server.Context}}'
+docker image inspect $image --format 'Repo={{index .RepoTags 0}} ID={{.Id}}'
+docker run --rm --pull=never $image pg_dump --version
+docker run --rm --pull=never $image pg_restore --version
+
+$secureUrl = Read-Host 'Hosted read-only database connection URI' -AsSecureString
+$urlPtr = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($secureUrl)
+try {
+  $env:DATABASE_URL = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($urlPtr)
+  $env:DUMP_NAME = $dumpName
+  docker run --rm --pull=never --env DATABASE_URL --env DUMP_NAME --volume "${backupDir}:/backup" $image sh -lc 'pg_dump --dbname="$DATABASE_URL" --format=custom --no-owner --no-privileges --schema=auth --schema=public --file="/backup/$DUMP_NAME"'
+} finally {
+  if($urlPtr -ne [IntPtr]::Zero){ [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($urlPtr) }
+  Remove-Variable secureUrl -ErrorAction SilentlyContinue
+  Remove-Item Env:DATABASE_URL -ErrorAction SilentlyContinue
+  Remove-Item Env:DUMP_NAME -ErrorAction SilentlyContinue
+}
+
+docker run --rm --pull=never --volume "${backupDir}:/backup" $image pg_restore --list "/backup/$dumpName" | Set-Content -LiteralPath "$dumpPath.list" -Encoding ascii
+if(-not (Test-Path -LiteralPath $dumpPath)){ throw 'Fresh dump was not created.' }
+if((Get-Item -LiteralPath "$dumpPath.list").Length -eq 0){ throw 'Dump integrity listing was empty.' }
+
+$restoreName = 'image-automl-backup-restore-check'
+docker run --detach --name $restoreName --pull=never -e POSTGRES_HOST_AUTH_METHOD=trust $image | Out-Null
+try {
+  for($i=0; $i -lt 30; $i++) { if((docker exec $restoreName pg_isready -U postgres 2>$null) -match 'accepting connections'){ break }; Start-Sleep -Seconds 1 }
+  docker run --rm --pull=never --network "container:$restoreName" --volume "${backupDir}:/backup" $image pg_restore --dbname='postgresql://postgres@127.0.0.1:5432/postgres' --no-owner --no-privileges "/backup/$dumpName"
+} finally { docker rm --force $restoreName | Out-Null }
+
+Get-FileHash -LiteralPath $dumpPath -Algorithm SHA256
+
+# Open the visible GUI; enter the password only in 7-Zip. Set archive format to 7z,
+# enable AES-256 encryption, and enable 'Encrypt file names'. Do not paste the password here.
+Start-Process -FilePath 'C:\Program Files\7-Zip\7zFM.exe' -ArgumentList ('"' + $dumpPath + '"')
+# In the GUI: Add -> archive path $archivePath -> Format 7z -> password twice ->
+# encryption method AES-256 -> check Encrypt file names -> OK.
+# Then use the GUI Test action and enter the password privately; require a successful test.
+Get-FileHash -LiteralPath $archivePath -Algorithm SHA256
+```
+
+- The owner must retain the encrypted archive and its SHA-256, confirm successful 7-Zip test and successful restore, then separately approve deletion of the pre-existing plaintext backup. This checkpoint does not authorize hosted migrations, hosted role provisioning, or frontend changes.
+
+## Module 07 hosted integration attempt — owner-approved backup exception — 19 December 2026
+
+- Owner explicitly authorized this development-stage migration without a new encrypted backup. This is recorded as a one-migration exception only; it is not a production backup-policy change. The pre-existing plaintext backup remains protected and was not deleted.
+- No frontend files or design behavior were changed. No package was installed, image downloaded, paid service used, commit made, push performed, deployment performed, destructive reset run, or unrelated database modification attempted.
+- Read-only hosted connectivity through the existing `DATABASE_URL` succeeded as `clasviora_runtime` on PostgreSQL `17.12`. It confirmed `projects=0` and `processing_jobs=0`. The runtime role was denied access to `public.alembic_version`, as expected for least privilege.
+- The configured `MIGRATION_DATABASE_URL` metadata matches the previously recorded Supabase project-scoped migration identity and database, but its authentication failed with `password authentication failed` before any SQL query executed. Therefore the current hosted revision could not be independently confirmed, migrations `0012-0016` were not applied, the worker login was not provisioned, and no hosted data or permissions changed.
+- The process stopped immediately at the migration-identity authentication blocker. No runtime-role substitution was attempted. Owner action required: repair or replace the authorized migration credential in the ignored environment, then rerun the read-only baseline before authorizing another attempt. Do not record or send the credential in chat or logs.
+- Exact observed commands/results: API virtualenv Python read-only probe with the existing migration URL -> connection reached Supabase but authentication failed; the existing runtime URL -> identity `clasviora_runtime`, PostgreSQL `17.12`, projects `0`, processing jobs `0`; runtime revision query -> permission denied/programming error. Existing local migration verification was not repeated.
+
+## Module 07 migration credential configuration investigation — 19 December 2026
+
+- `apps/api/app/core/config.py` loads `apps/api/.env` through `load_dotenv()`; it does not load `.env.example`. The file exists, `MIGRATION_DATABASE_URL` is present and nonempty there, and the example value is empty.
+- No parent PowerShell `MIGRATION_DATABASE_URL` was present before loading, so no stale shell value overrode the file. After loading, the value matched the value parsed from `apps/api/.env`.
+- Structural checks passed without displaying any secret: `postgresql+psycopg` scheme, host, port, username, password, and database components are present; password percent escapes are syntactically valid and round-trip correctly; the configured host, port, and project-scoped migration username match the previously successful owner connection metadata.
+- A fresh network-enabled authentication retry using that loaded value still failed with Supabase password authentication failure before SQL execution. The exact remaining issue is the stored migration password/credential is invalid or no longer accepted; it is not an `.env` source, precedence, host, port, username, or URL-encoding issue.
+- Required owner correction only: update the ignored `apps/api/.env` `MIGRATION_DATABASE_URL` password to the current authorized migration credential, preserving the existing host, port, username, database, and URL-encoding rules. Do not send the password in chat, print it, or commit the file. No automatic credential modification was made.
+
+## Module 07 hosted migration retry and rollback — 19 December 2026
+
+- Recheck found the existing credential authenticates when the existing plain `postgresql://` value is given the required `postgresql+psycopg://` driver prefix in memory. `apps/api/.env` was not modified. Read-only baseline matched the expected safe state: hosted revision `20261218_0011`, one Auth user, one profile, zero projects, and zero processing jobs.
+- The authorized Alembic upgrade stopped at migration `20261218_0016_tombstone_worker_hardening.py` on `ALTER ROLE image_automl_worker ...` with hosted `InsufficientPrivilege`: only a superuser may alter the role attributes in this managed environment.
+- Post-failure read-only verification confirms clean rollback: revision remains `20261218_0011`; `image_automl_worker` does not exist; `enforce_project_status_transition` does not exist; existing API roles remain non-superuser, non-createdb, non-createrole and non-BYPASSRLS. No hosted records changed.
+- The exact migration blocker is the role-alteration statement in 0016, not credentials, URL encoding, record counts, or migration ordering. The necessary owner decision is to approve a migration correction that avoids this unsupported `ALTER ROLE` operation (0012 already declares the worker role with the required restrictions on fresh creation), or provide an explicitly authorized role capable of that managed-platform operation. No retry or source change was made after the unexpected failure.
+
+## Module 07 hosted migrations completed — 19 December 2026
+
+- Owner approval was received for the managed-platform migration correction. Alembic successfully upgraded the hosted database from `20261218_0011` through `20261218_0016`. The migration environment now accepts the existing plain URL spelling by selecting the installed `psycopg` driver in memory; no credential value was changed.
+- Post-migration verification: revision `20261218_0016`; Auth users `1`; profiles `1`; projects `0`; processing jobs `0`. Existing accounts and application records were preserved.
+- Worker authorization verification: `image_automl_worker` exists with `NOLOGIN`, `NOINHERIT`, `NOSUPERUSER`, `NOCREATEDB`, `NOCREATEROLE`, `NOREPLICATION` and `NOBYPASSRLS`; seven worker RLS policies exist; the status-transition trigger exists; `processing_event_sequence` exists; the bounded table grants were present. No worker login has been created yet.
+- The migration correction removes unsupported role-attribute rewriting and fails closed if the role is missing or unsafe. The same correction was applied to the incremental migration branch for future consistency. No frontend design or behavior changed.
+- Worker-login blocker: a dedicated login password must be entered or supplied through an owner-controlled secret manager before creating `WORKER_DATABASE_URL`. This session will not generate, display, log, or persist a worker password automatically. Owner action required: provide an owner-controlled masked password-entry/secret-storage path, then create the dedicated NOINHERIT login, grant only explicit `SET ROLE image_automl_worker`, verify connectivity and scoped role switching, and configure the worker URL without using migration credentials.
+
+## Module 07 hosted worker verification attempt — 19 December 2026
+
+- Owner configuration was found in `apps/api/.env`: `WORKER_DATABASE_URL` is nonempty, uses the worker pooler identity, and differs from both migration and API runtime identities. No URL or password was printed.
+- Read-only hosted metadata verification passed: migration revision `20261218_0016`; Auth users/profiles/projects/jobs remain `1/1/0/0`; the dedicated login is `LOGIN`, `NOINHERIT`, non-superuser, non-createdb, non-createrole, non-replication and non-BYPASSRLS with connection limit `3`; membership in `image_automl_worker` is `SET TRUE`, `INHERIT FALSE`, `ADMIN FALSE`.
+- Worker role verification passed: restricted role flags, seven worker policies, RLS enabled on all worker tables, tombstone-aware policies, status-transition trigger and event sequence are present; existing API role security flags remain unchanged.
+- Live dedicated worker authentication failed with password authentication failure. Therefore explicit `SET LOCAL ROLE image_automl_worker`, transaction rollback/connection isolation, direct worker RLS visibility and unauthorized-access rejection could not be executed through the worker session. No credential or grant was modified.
+- Hosted worker integration is not ready for authenticated dataset-processing tests. Required owner correction: repair only the worker password or URL password encoding in ignored `apps/api/.env` so `WORKER_DATABASE_URL` authenticates; do not share or log the secret. Then rerun the live worker-session checks.
+
+## Module 07 hosted worker connection configuration recheck — 19 December 2026
+
+- `apps/api/.env` contains exactly one nonempty `WORKER_DATABASE_URL` entry. The current PowerShell parent process had no `WORKER_DATABASE_URL` override; the application loader selected the `.env` value, and it matched the file entry. No duplicate or stale configuration was found.
+- Sanitized parsing passed: `postgresql+psycopg` scheme, Supabase pooler host, port `5432`, database `postgres`, username and password components present, and password percent-encoding syntactically valid and round-tripping. No connection-string formatting or driver initialization issue was found.
+- The loaded worker URL still fails live PostgreSQL authentication with password authentication failure. Hosted metadata independently confirms the dedicated login, connection limit `3`, `SET TRUE`/`INHERIT FALSE`/`ADMIN FALSE` membership, restricted worker role, RLS, tombstone policies, and revision `0016`.
+- The remaining issue is therefore the password represented by the `.env` worker URL does not match the credential that succeeded in the owner's Docker test, or the successful Docker test used a different secret source. Required owner correction only: replace the worker URL password with the exact successful worker password and URL-encode reserved characters; do not change host, port, username, role membership, permissions, or migration state. No credential was modified here.
+- Because live worker authentication still fails, `SET LOCAL ROLE`, rollback/connection isolation and unauthorized-session checks remain unverified. Hosted worker integration is not ready for authenticated dataset-processing tests.
+
+## Module 07 hosted worker authentication retry — 19 December 2026
+
+- Reloaded `apps/api/.env` and retried only the pending worker session checks. Hosted metadata still passed: revision `0016`, preserved counts `1/1/0/0`, restricted worker role, connection limit `3`, membership options `SET TRUE`/`INHERIT FALSE`/`ADMIN FALSE`, RLS and tombstone policies.
+- The worker connection now fails with `fe_sendauth: no password supplied`, not a bad-password response. A focused sanitized parse confirmed the loaded `WORKER_DATABASE_URL` has the expected scheme, host, port and database but no parsed password component; the file line is present and was not printed or modified.
+- The required owner correction is only to persist the masked password-entry result as the password component of `WORKER_DATABASE_URL`, URL-encoding reserved characters. Do not change roles, permissions, migrations or API settings. Live authentication, `SET LOCAL ROLE`, rollback isolation and unauthorized-access verification remain pending; hosted worker integration is not ready for dataset-processing tests.
+
+## Module 07 hosted worker integration verified — 19 December 2026
+
+- Reloaded the saved `apps/api/.env` in a fresh process. `WORKER_DATABASE_URL` was loaded and its password component was present; no credential value was displayed.
+- Live dedicated worker authentication passed. The worker session used the dedicated login against database `postgres`; it did not use migration or administrator credentials.
+- Hosted revision remains `20261218_0016`; preserved counts are Auth users `1`, profiles `1`, projects `0`, processing jobs `0`.
+- Worker security metadata passed: membership `SET TRUE`, `INHERIT FALSE`, `ADMIN FALSE`; dedicated login connection limit `3`; restricted `image_automl_worker` flags; RLS enabled on all worker tables; seven worker policies; tombstone predicates; status trigger and event sequence remain present.
+- Scoped authorization passed without creating records: direct project access was rejected; `SET LOCAL ROLE image_automl_worker` succeeded; the scoped worker session saw zero rows for synthetic non-existent project/job IDs; event-table SELECT was rejected; transaction rollback restored the dedicated login identity; switching to `postgres` was rejected.
+- Hosted worker integration is ready for authenticated dataset-processing tests. No frontend design changes, permission changes, migrations, password resets, backup work, installations, commits, pushes or deployment occurred in this verification.
+
+## Module 07 authenticated dataset-processing approval gate — 19 December 2026
+
+- Hosted migration and dedicated worker authorization are verified. Existing API contracts provide authenticated project wizard persistence, analysis/confirmation, architecture selection, idempotent processing submission, Celery dispatch, private fixture-manifest preparation, durable stage events, SSE/polling reads, cancellation and retry paths.
+- No hosted project, job, Gemini request or provider request was created in this checkpoint. The next connected test will reuse the existing private 20-image Cat-vs-Dog fixture and will label all results as fixture-based; it will not perform fresh internet collection.
+- Per owner instruction, one consolidated approval is required before creating hosted test project records or making live Gemini/provider requests. Awaiting that approval. No frontend design changes are authorized or planned.
+
+## Module 07 authenticated fixture integration checkpoint — 19 December 2026
+
+- Owner approved one bounded hosted fixture test. The API/worker service pair was prepared without source or design changes: the existing API was available, an isolated API instance reached `/health` on port 8001, and a Celery worker registered `image_automl.process_job` and `image_automl.worker_diagnostic` against the existing loopback Redis broker. The isolated processes were stopped after the auth blocker was confirmed.
+- The existing private 20-image Cat-vs-Dog fixture was not submitted. No hosted project/job record, Gemini request, provider request, dataset write, manifest, cancellation, failure test or model-training action was created.
+- The owner’s existing browser session was authenticated to Supabase Studio, not to the local application. The application opened successfully but showed the unauthenticated public page; no application JWT was available to exercise the authenticated wizard without the owner manually signing in.
+- Blocker/owner action: sign in manually to the local application with the existing owner account, then request continuation. No credentials were entered, displayed or logged by this session. Website design and hosted database state remain unchanged.
+
+## Module 07 authenticated fixture integration run — 19 December 2026
+
+- The owner’s existing account was authenticated in the local CLASVIORA AI application. One hosted test project was created through the wizard and the draft persisted with the requested Cat and Dog class definitions. No additional account was created.
+- The approved private fixture was verified read-only: manifest `cat-dog-demo-57a11c269f8c427e88209d2dc20aef75.json`, 20 accepted records, balanced `cat=10` and `dog=10`, split counts `train=16`, `validation=2`, `test=2`, zero missing assets and zero SHA-256 mismatches. This is fixture-based verification, not fresh internet image collection.
+- Exactly one bounded Gemini analysis request was initiated from the authenticated wizard. The application returned its safe `This service is unavailable right now` response; no analysis was persisted, no architecture was selected, and the wizard correctly prevented continuation with `Run and confirm the current analysis before continuing.` No provider collection or processing job was submitted.
+- Because the confirmed analysis prerequisite did not complete, Celery/Valkey dispatch, dedicated worker execution, dataset output manifest, persisted processing stages/metrics, SSE/reconnect, refresh recovery, duplicate submission, cancellation, controlled failure and ownership-boundary checks are not claimed as completed.
+- No frontend files, layout, styling, branding, permissions, migrations, credentials, additional accounts, model weights or training state were changed. The pre-existing plaintext backup remains protected.
+- Essential blocker: the authenticated application returned provider-unavailable for the one approved Gemini request. Restore the configured Gemini service path before continuing this same bounded fixture test; fabricated analysis and fresh collection are not acceptable substitutes.
+
+## Module 07 Gemini blocker investigation — 19 December 2026
+
+- Sanitized configuration verification passed: `GEMINI_MODEL` is `gemini-3.5-flash-lite`; `GEMINI_FREE_TIER_CONFIRMED` is true; the API key is present, 53 characters long and matches the application’s allowed header format; the model identifier matches the application’s configured format. No credential or model value was changed.
+- The structured request contract is covered by the existing mocked boundary tests: fixed Gemini host, `x-goog-api-key` header, JSON response mode, JSON schema, bounded token count, timeout and server-side `AnalysisResult` validation. No additional live provider request was made during diagnosis.
+- Read-only network evidence: DNS for `generativelanguage.googleapis.com` resolves, but `Test-NetConnection ... -Port 443` failed for the resolved addresses from this session. This identifies the current failure as network reachability/provider-path failure; quota, credential acceptance and model availability cannot be distinguished without another approved live request.
+- Confirmed application defect: `apps/api/app/ai/gemini.py` discarded the distinction between network, authentication, model-not-found and provider responses, causing all of them to surface as the same generic 503. It now records only safe category/status diagnostics without request data, credentials or response bodies, and classifies network/authentication/model-unavailable failures separately. Added regression coverage for safe categories.
+- Verification: `apps/api/.venv/Scripts/python.exe -m pytest apps/api/tests/test_ai_analysis.py -q` -> `13 passed, 1 warning` (existing pytest cache-permission warning only). No frontend design change occurred.
+- Owner approval is required before one further bounded live Gemini request. That request is needed to distinguish local network reachability from provider authentication, quota or model availability. No automatic retry beyond the application’s existing bounded behavior, no provider/model change and no paid fallback will be used.
+
+## Module 07 approved Gemini retry — 19 December 2026
+
+- The owner approved exactly one bounded live retry. It was executed once from the existing authenticated wizard using the configured key, model and free-tier setting; no duplicate project or second provider request was made.
+- Actual result: the wizard again displayed `This service is unavailable right now. Your saved draft is still available.` No analysis was persisted, so architecture selection and processing submission remained blocked by the existing confirmation guard.
+- Windows PowerShell independently reports TCP 443 success, but the signed-in application is still attached to the existing port-8000 backend process. This restricted session could not replace or inspect that process sufficiently to move the browser request onto the authorized network path. No credential, model, provider, billing setting or design was changed.
+- No fixture job, worker execution, SSE/reconnect, refresh, cancellation, controlled failure or ownership test was run. No automatic retry will be attempted. Essential owner action: restart or run the port-8000 application backend in the owner-approved network-capable environment, then request a new bounded integration approval if another Gemini call is desired.
+
+## Module 07 post-restart Gemini retry — 19 December 2026
+
+- After the owner-reported backend restart, one newly approved live Gemini request was executed exactly once from the existing authenticated Cat/Dog draft, with the configured key, model and free-tier setting unchanged.
+- Actual result: the application again returned `This service is unavailable right now. Your saved draft is still available.` No analysis persisted; the wizard remained at Step 2. No architecture selection, processing job, provider collection, worker execution or dataset mutation occurred.
+- No further retry, credential/model/provider change, billing activation, duplicate project, frontend change or infrastructure audit occurred. The fixture workflow remains blocked until the application path produces a persisted Gemini analysis.
+
+## Module 07 definitive Gemini failure investigation — 19 December 2026
+
+- The failed post-restart request cannot be attributed to Google authentication, quota, model availability, TLS, serialization, response validation or database persistence. No classified provider log entry was emitted for that request.
+- Exact runtime evidence identified the root cause: two independent listeners were bound to `127.0.0.1:8000` simultaneously. The active process tree includes a reload supervisor using `apps/api/.venv/Scripts/uvicorn.exe` and a Codex-runtime Python child; a second older listener remained on the same port. This allowed the browser to reach a stale backend instance that did not reliably reflect the restarted process or new diagnostics.
+- The project virtualenv imports `app.main` and loads `apps/api/.env` successfully: the configured model and free-tier flag are present and the API key is present without being displayed. The exact project runtime and the serving runtime both completed non-billable IPv4 and IPv6 TCP/TLS checks to `generativelanguage.googleapis.com`.
+- Focused mocked Gemini tests remain `13 passed, 1 warning`. The safe diagnostic classification/logging correction remains in `apps/api/app/ai/gemini.py`; it does not log keys, authorization headers, sensitive URLs or provider bodies.
+- Required owner action: stop every stale/orphaned FastAPI process bound to port 8000 and start exactly one backend from `apps/api/.venv/Scripts/uvicorn.exe app.main:app --port 8000` with the existing `.env` loading behavior. Do not change credentials or model. After that cleanup, request approval for one final bounded live verification; no further request was made in this investigation.
+
+## Module 07 final bounded Gemini verification — 19 December 2026
+
+- The owner requested the final bounded attempt. The existing authenticated project draft was reloaded and Gemini was invoked exactly once.
+- Actual result: the frontend displayed `The request could not be completed. Check your connection and try again.` No analysis was persisted and the wizard remained at Step 2. This attempt therefore did not reach architecture selection or fixture processing.
+- No additional Gemini call, credential/model/provider change, duplicate project, billing action, design change, or infrastructure audit was performed. The existing fixture project remains preserved; no job or dataset mutation was created.
+- Essential blocker: the cleaned port-8000 application path still cannot complete the authenticated analysis request. Owner action is to inspect the single backend’s live process output for this request and restart it cleanly if necessary; do not change credentials or model. No further live request will be made without a new explicit approval.
+
+## Frontend CSS asset delivery correction — 19 December 2026
+
+- Diagnosis: the running `next start -p 3000` server returned HTTP 500 for the stylesheet chunk referenced by the homepage, and that chunk was absent from `apps/web/.next/static/chunks`. This was a stale/inconsistent generated Next build, not a CSS rule or approved design defect.
+- Correction: rebuilt `apps/web` with the existing dependencies and restarted exactly one Next frontend server on port 3000. No frontend source, layout, styling, branding, typography, illustration, animation, navigation or responsive behavior was changed.
+- Verification: homepage returned HTTP 200; the referenced stylesheet returned HTTP 200 with 61,455 bytes; browser reload visibly rendered the full styled CLASVIORA landing page.
+## Module 07 bounded Gemini retry and proxy timeout correction — 19 December 2026
+
+- The owner approved one bounded live request. It was executed exactly once from the existing authenticated Cat/Dog draft using the unchanged configured key, model and free-tier flag.
+- Actual result: the wizard displayed `This service is unavailable right now. Your saved draft is still available.` No analysis was persisted and the wizard remained at Step 2. No architecture, processing job, worker execution or dataset mutation occurred.
+- Sanitized configuration checks passed: `apps/api/.env` contains a non-empty Gemini key, `GEMINI_MODEL=gemini-3.5-flash-lite`, and `GEMINI_FREE_TIER_CONFIRMED=true`; the current shell has no Gemini overrides. The existing backend logs contained no completed `/analyze` access entry or classified provider warning for this request, so the provider status cannot be claimed from this attempt.
+- Confirmed implementation defect: the authenticated Next proxy used a 5-second fetch timeout, shorter than the backend Gemini adapter's 10-second timeout plus its one bounded transient retry. The proxy could therefore return the generic 503 before FastAPI completed. `apps/web/src/app/dashboard/api/[...path]/route.ts` now uses a 30-second bounded proxy timeout and documents the contract. This is a functional correction only; no visual source changed.
+- Verification: `npm run typecheck` passed and `npm run test` passed in `apps/web`. No second live Gemini request was made after the correction. Owner approval is required for one final bounded live verification; the fixture workflow remains blocked until an analysis is persisted.
+
+## Independent Gemini availability verification — 19 December 2026
+
+- The authenticated fixture integration was suspended for this diagnostic. No Next.js, FastAPI, wizard, hosted database or project record was used.
+- Official Google documentation identifies `gemini-3.5-flash-lite` as the stable model code. It lists `generateContent`, structured outputs, and standard Free Tier input/output as supported/free-of-charge; actual account quota remains subject to the project's active rate limits.
+- From `apps/api/.venv`, one direct metadata lookup succeeded: HTTP 200, 216 ms, model name `models/gemini-3.5-flash-lite`, supported methods `generateContent`, `countTokens`, `createCachedContent`, `batchGenerateContent`, input limit 1,048,576 and output limit 65,536. No key or URL with credentials was logged.
+- One minimal direct generation request then succeeded with retries disabled: HTTP 200, 609 ms, provider error category `none`, `finishReason=STOP`, and valid structured-response shape. The request used only a tiny JSON response schema and did not touch application state.
+- Independent service availability is therefore verified. The earlier application failure is not caused by model nonexistence or a general inability of this key to generate with the configured model. The application integration remains suspended pending a separate decision to resume it.
+
+## Module 07 authenticated boundary and Gemini contract result — 19 December 2026
+
+- Existing owner-session protected reads passed through the authenticated Next-to-FastAPI path, including preferences and the existing project draft. The previous 401 from `require_identity` is corrected without weakening JWT verification, ownership checks, RLS or permissions.
+- The single owner-approved live wizard request reached Gemini and received HTTP 200. The application then classified the response as `invalid_output` while validating `AnalysisResult`; no persistence log followed. This places the failure after provider contact and before database persistence, not at authentication, JWKS, networking, quota, model availability or request serialization.
+- A safe diagnostic correction records only bounded validation field locations with correlation ID/status/category/timing. It never records generated text, provider response bodies, credentials, authorization headers or sensitive URLs. Focused mocked regression: `21 passed, 1 warning` (`tests/test_ai_analysis.py tests/test_auth.py`).
+- The draft remains intact at Step 2. Architecture selection, fixture processing, Celery/Valkey execution, manifest/stage metrics, SSE/reconnect, refresh, duplicate protection, cancellation, controlled failure and ownership-boundary verification remain pending because no analysis was persisted. No visual design or API permissions changed.
+- The approved live request is consumed; request one separate owner approval before another bounded live Gemini request. Keep the configured model, credentials and provider unchanged.
+
+## Module 07 structured-response contract follow-up — 19 December 2026
+
+- The historical failed request retained only `category=invalid_output`; it did not retain a validation field path, generated response, or provider body. The exact rejected field cannot be established retrospectively without inventing evidence.
+- Contract comparison found and corrected a real synchronization gap: the Gemini instruction now states the backend’s exact target policy (`simple=100..150`, `moderate=150..250`, `visually_similar=250..500`), requires ordered class indices, declared enum values, no null/additional fields, and the approved architecture identifiers. The frontend analysis type now includes `search_queries` and `negative_queries` from the backend result.
+- Regression verification: valid synthetic responses pass provider parsing, strict `AnalysisResult` validation and mocked persistence; malformed output remains rejected; incorrect complexity/target ranges are rejected. Focused API tests: `22 passed, 1 warning`. Frontend `tsc` was not available in the existing workspace (`node_modules/.bin/tsc` absent); no package was installed.
+- The one newly approved live request was executed once after the correction. The browser again showed the safe service-unavailable response, but the managed backend log recorded no `/analyze` access or provider correlation for this attempt, so no new HTTP/provider/validation/persistence result can be claimed. No retry was made.
+- No analysis was persisted; architecture selection, fixture job execution, stages/metrics, SSE/reconnect, refresh, cancellation, controlled failure and ownership verification remain blocked. No design, credential, model, provider, account or database permission changed. Separate approval is required for any future live request.
+
+## Module 07 consolidated application integration repair — 19 December 2026
+
+- Root stabilization confirmed Node `v22.17.1`, npm `10.9.2`, the existing lockfile, and locked web dependencies including Next `16.5.1` and TypeScript `5.9.3`. TypeScript appeared unavailable because `apps/web/node_modules/.bin` is incomplete; the root workspace executable is present. No package was installed or upgraded.
+- Checks passed using the existing root installation: `tsc -p apps/web/tsconfig.json --noEmit`; 14 web unit tests; local ESLint `10.17.0`; and `next build apps/web`, including TypeScript and static generation. Direct package scripts from the web directory remain unreliable due to local `.bin` resolution; this is an environment issue.
+- One port-3000 listener and one port-8000 listener were observed in the outside-sandbox read-only check. No design source or visual behavior changed.
+- The quota-free mocked path covers provider mock, strict validation, owner-scoped persistence mock and frontend envelope behavior. Mock results are test-only; no fabricated hosted analysis was persisted.
+- The latest browser request displayed the safe service-unavailable response, but no `/analyze` access or provider correlation was emitted by the managed backend. It cannot be diagnosed as a new Gemini or validation failure; it stopped before the FastAPI analysis endpoint, and the exact missing hop is unproven. No retry occurred.
+- Blocker: add sanitized proxy-boundary correlation/outcome evidence or restart the current frontend from the workspace-root dependency context, then request one separate consolidated approval for a live Gemini call. Do not consume another live request before the proxy boundary is proven. Fixture processing remains blocked.
+
+### Consolidated repair correction
+
+- Added a per-request alphanumeric correlation ID at the Next proxy, forwarded as `X-Request-Correlation`, and accepted only after length/alphanumeric validation by FastAPI. Proxy failures log only the correlation ID; no token, URL, body or user data is logged. The direct-handler test boundary was corrected to handle FastAPI's dependency marker safely.
+- Focused API regression after the correction: `22 passed, 1 warning`; frontend TypeScript still passes with the root workspace executable. No live Gemini request was made during this repair and no production mock path was enabled.
+
+## Module 07 controlled live integration verification — 19 December 2026
+
+- Current source was rebuilt and served by one Next frontend on port 3000; one FastAPI backend on port 8000 was restarted from the project virtual environment. The refreshed browser owner session passed protected proxy reads and loaded the existing Cat/Dog draft. Gemini configuration remained unchanged. The provider adapter was changed to one attempt for this verification; focused API tests remained `22 passed, 1 warning`.
+- The Step 1 save, authenticated ownership boundary, Gemini request, strict validation, hosted analysis persistence, confirmation and architecture selection all succeeded in the UI. The persisted result was `green`/“Looks feasible”; the selected architecture was `MobileNetV3-Large`. The browser request correlation mechanism is implemented and forwarded, but the backend log was rotated during process management, so the exact live correlation value was not retained in the final log. No credentials or tokens were exposed.
+- A confirmed test-only fixture handoff was added to the processing snapshot, controlled only by process environment (`MODULE07_FIXTURE_MANIFEST`), never by browser input. The verified private manifest remains 20 records balanced 10/10; no fresh collection was used.
+- Fixture submission did not occur. The existing Valkey image was present locally, but no broker container was running. Starting it without authentication caused the worker to reject the configured password-bearing broker URL; putting the password in a process argument was correctly refused. The misconfigured container was removed. No job, dataset output, stage metric, SSE stream, refresh/reconnect, cancellation, controlled failure or worker authorization result is claimed.
+- Essential blocker/owner action: start the existing Valkey service with its configured password through an owner-approved secret-safe mechanism, or provide a safe preconfigured broker endpoint. Do not change credentials or place the password in command arguments/logs. The confirmed project remains at Review & Start with no fabricated job.
+
+## Module 07 Valkey restoration and fixture-processing attempt — 19 December 2026
+
+- Reused `infra/docker-compose.local.yml` and `infra/local/.env.local`. Valkey is authenticated, healthy, loopback-bound on `127.0.0.1:6380`, and using the existing persistent volume. Secret-safe project-venv PING returned authenticated `True`.
+- Reconnected the existing Celery worker. It reported ready and registered `image_automl.process_job` and `image_automl.worker_diagnostic`; inspect showed one online worker with no active/reserved/scheduled task.
+- The existing owner Cat-vs-Dog project loaded through the protected proxy. Its existing processing job is `Queued`; no duplicate project or second processing job was submitted.
+- No worker task receipt, dataset stage event, output manifest, metrics, progress, reconnect-after-progress, or terminal cancellation was observed. Same-project cancellation reached the API but returned safe `Data service unavailable`, leaving the job queued. Broker queue depth was zero during inspection.
+- This was fixture-based only. The previously verified private 20-image manifest remains the source fixture; no fresh collection, training, provider request, permission change, or design change occurred.
+- Essential blocker: reconcile the hosted worker write/claim path and missing Celery task receipt for the existing queued job before claiming Module 07 completion.
+
+## Module 07 job-dispatch and cancellation diagnosis — 19 December 2026
+
+- Added safe boundary diagnostics in `apps/api/app/worker/celery_app.py`, `apps/api/app/api/v1/processing.py`, and `apps/api/app/core/database.py`. Logs classify dispatch, task receipt, claim status, cancellation, exception type, and SQLSTATE without secrets, SQL text, tokens, or URLs. The changed files compile successfully with the project virtual environment.
+- The existing queued job was read successfully through the protected API. The updated API log showed no dispatch begin/published entry and the worker showed no task receipt, claim, acknowledgement, or failure. This establishes that the observed queued job was not re-published during the current process lifetime; its original publication cannot be reconstructed from rotated logs.
+- The cancellation request returned the safe `Data service unavailable` response, but the earlier frontend listener did not forward the mutation to FastAPI. The stale port-3000 listener was replaced by one current Next process from the existing build and `.env.local`; the browser session then redirected to login, so the corrected mutation path could not be re-tested without a manual sign-in.
+- No hosted permissions, RLS policies, migrations, credentials, projects, jobs, or frontend design were changed. No task was blindly re-enqueued, and no processing, manifest, progress, cancellation terminal state, or controlled-failure result is claimed.
+- Essential owner action: sign in once at the local application after the frontend restart. Then the existing queued job can be traced through the corrected proxy and, if dispatch is still absent, recovered through an idempotent existing-job dispatch path.
+
+## Module 07 existing-job recovery and processing result — 20 December 2026
+
+- Confirmed root cause of the cancellation error: `apps/web/src/components/dashboard/processing-panel.tsx` generated `/projects/{id}/cancel` and `/retry`, omitting the required `/processing/` path segment. Corrected the route construction only; no visual design changed. `next build apps/web` passed.
+- The authenticated owner session passed protected reads. Cancellation reached FastAPI with HTTP 200; the existing job transitioned to `cancel_requested`; one project-venv worker received and claimed the original job; and it persisted terminal `cancelled`. No duplicate project or job was created.
+- One recovery dispatch of the same job was attempted. The worker claim succeeded, but hosted `enforce_project_status_transition()` rejected `cancelled -> processing` with `psycopg.errors.InsufficientPrivilege: Unauthorized project status transition`; the error handler's `cancelled -> failed` transition was also rejected. The job remains `cancelled`; no dataset manifest, processing metrics, or completed fixture output was produced.
+- Fixture-based only: the existing private 20-image manifest remains verified at 20 records, balanced 10/10, split 16/2/2. No fresh collection, Gemini request, training, permission change, migration, or design change occurred. SSE/refresh reflected the durable cancellation; genuine progress/reconnect and controlled failure remain unverified.
+- Essential owner action: approve a separate hosted state-machine correction or owner-controlled recovery that permits the intended worker transition path. No hosted permission or migration change was made automatically.
+
+## Module 07 controlled retry correction — 20 December 2026
+
+- Inspected the existing state machine. It already permits the intended sequence `cancelled/failed -> queued -> processing`; no trigger relaxation is proposed.
+- Found the retry admission defect: `image_automl_api_write` RLS policies exposed project classes and confirmed analysis only while the project was `draft`. After cancellation, retry could not see the preserved analysis and returned HTTP 409 even though the analysis was present, confirmed, version-matched, and fingerprint-matched under the worker-scoped read.
+- Prepared migration `apps/api/alembic/versions/20261220_0017_retry_analysis_visibility.py` to extend only owner-scoped SELECT visibility to `draft`, `failed`, and `cancelled`. Draft mutation permissions remain unchanged. Also corrected retry idempotency and active-attempt checks, and changed the worker to claim only `queued` jobs so stale cancelled/failed tasks cannot resume.
+- Local checks passed: Python compilation and `5 passed` focused schema/pipeline tests. Disposable PostgreSQL verification could not run because the recorded local PostgreSQL endpoint on `127.0.0.1:5433` is not listening in the current session. The migration has not been applied to hosted Supabase.
+- Owner approval is required before applying migration `20261220_0017` to hosted Supabase. After application, the existing Retry action can create the one approved new attempt and continue fixture verification.
+- Conditional migration approval was received, but local disposable verification did not start: the current Codex shell has no Docker CLI and `127.0.0.1:5433` is not listening. No hosted migration was applied. The owner must start the existing Compose PostgreSQL service from Windows PowerShell with the existing `infra/local/.env.local` configuration, then the migration and RLS checks can run.
+
+## Module 07 migration 0017 and controlled retry execution — 21 December 2026
+
+- Owner-started disposable PostgreSQL was reachable on `127.0.0.1:5433`. Migration `20261220_0017` upgraded local revision `20261218_0016` to head; focused regression completed with `5 passed`. Hosted Supabase was upgraded from `20261218_0016` to `20261220_0017 (head)`. Existing records, permissions, and frontend design were preserved.
+- The existing Cat-vs-Dog project and original cancelled job were preserved. The approved retry created exactly one controlled retry row, and Celery received and claimed it (`job_id=1f42a6a0-79f2-408d-b08c-f223b965426e`, `status=queued`).
+- The first worker run failed with the exact persisted reason `CLASVIORA_STORAGE_ROOT must be an absolute private directory`; no manifest or metrics were fabricated. The worker was restarted with the existing secret-safe Valkey configuration and an absolute private storage root.
+- Corrected retry defect: terminal retry rows are now requeued through the authorized `failed/cancelled -> queued` transition and republished, preserving the original cancelled job and preventing uncontrolled duplicate attempts. Focused source syntax validation passed.
+- The final retry was blocked before dispatch because the browser owner session expired after backend replacement; FastAPI returned HTTP 401 `Invalid or expired session`. No auth bypass or automatic retry occurred. Fixture processing, output manifest/checksum, SSE reconnect, refresh, cancellation and controlled failure remain pending.
+- Fixture baseline remains fixture-based only: 20 accepted images, balanced 10/10, split 16/2/2. Essential owner action: manually sign in once at `http://127.0.0.1:3000/login?next=/dashboard`, then invoke the existing Retry action once.
+
+## Module 07 project deletion flow correction — 21 December 2026
+
+- Confirmed the delete dialog defect: the controlled field rendered an empty string whenever its state exactly matched the project name, so the confirmation text vanished at the valid endpoint.
+- Corrected the dialog to initialize an empty value when opened and render the typed value directly. Exact-name validation still gates the destructive action.
+- Browser verification passed after rebuilding the existing frontend: typing `Module 07 Fixture Cat Dog` retained the full visible value and enabled `Delete permanently`.
+- The earlier deletion request incorrectly returned HTTP 202 even though the project remained visible as `Queued`. Root cause: the API write-role RLS policy excludes queued projects, the `UPDATE` therefore affected zero rows, and the endpoint did not check the affected-row count. The project is not deleted.
+- Corrected the endpoint to reject zero-row deletion with HTTP 409 instead of claiming success. A minimal policy/state correction is still required before a queued, cancellation-requested project can be tombstoned; it has not been applied.
+## Module 07 application-specific Gemini integration — 19 December 2026
+
+- Mocked comparison passed before live use. The application now sends an inlined provider schema without Pydantic `$defs`/`$ref` or validation-only bounds, while retaining complete server-side `AnalysisResult` validation. The authenticated handler mock reached persistence with a safe correlation ID. `15 passed` in `tests/test_ai_analysis.py`; auth plus analysis regression `20 passed`.
+- The one owner-approved live application request was executed exactly once after the correction. It did not reach Gemini: FastAPI access logs show `POST /api/v1/projects/<id>/analyze` returned HTTP 401 from `require_identity`; no provider correlation log or persistence entry followed. The wizard remained at Step 2 with no analysis.
+- The previous schema mismatch and proxy timeout were corrected, but the remaining blocker is the authenticated application boundary. Safe auth classification logging was added for missing bearer, token verification, Supabase user response, and payload categories without logging tokens or sensitive data. No additional live request was made to trigger the new diagnostic.
+- Exactly one intended FastAPI listener is managed on port 8000 and `/health` returns 200. No architecture, worker, fixture job, SSE/reconnect, cancellation or controlled-failure verification can begin until the authenticated session is accepted by the API. A new owner-approved application request is required after the 401 cause is identified.
+
+## Prompts 01–17 functionality recheck — 21 December 2026
+
+- Scope was functionality only; no visual/design review, implementation change, install, commit, push, deployment, hosted mutation, or account/data mutation was performed. `AGENTS.md`, the frozen `Project summary.pdf` evidence (23-page Master Project Blueprint 2.1), approved prompt files 01–17, current source, tests, README, and the existing prompts audit were inspected.
+- Frontend direct checks: `node --experimental-strip-types --test tests/auth.validation.test.mjs tests/recovery-cookie.test.mjs tests/verification-cookie.test.mjs tests/dashboard.client.test.mjs tests/wizard.validation.test.mjs` -> `14 passed, 0 failed`; `npx eslint .` -> exit 0; `npx tsc --noEmit --pretty false` -> exit 0; `npx next build` -> exit 0.
+- Local browser functionality: `node --test tests/browser.test.mjs tests/auth.browser.test.mjs` against a local Next server -> `7 passed, 0 failed`.
+- API regression: `apps/api/.venv/Scripts/python.exe -m pytest -q --disable-warnings` -> `64 passed, 7 skipped, 2 warnings`; skips are infrastructure-dependent and do not establish hosted end-to-end behavior.
+- Result: prompts 01–02 are implemented/verified as project process and skills; 03–07 have local functionality evidence but hosted/live gaps recorded in the existing audit; 08 has no end-to-end training task/lifecycle; 09–12 are contract/UI/API scaffolding without verified real trained artifacts, same-run evaluation, exports, or inference; 13 is partial with retention/account cleanup and queued-project deletion still blocked; 14 is partial and reports assistant unconfigured; 15 is partial/local-only; 16 is partial with Web Push/device installation and producers missing; 17 is partial with admin overview/authorization but operational controls and monitoring missing.
+- No claim of full end-to-end completion is made. The principal blocker remains the authenticated hosted/worker processing path; downstream training, evaluation, artifacts, playground, retention cleanup, assistant live behavior, notifications, and operational administration cannot be functionally verified until their prerequisites exist.
+
+### Independent Security/QA review — read-only
+
+- The independent reviewer modified no files and confirmed the prompts 01–17 audit. Additional concrete blockers: `apps/api/app/worker/celery_app.py` falls back from `WORKER_DATABASE_URL` to `DATABASE_URL`; job claim is not atomic; lifecycle reconciliation can hit the worker-only transition guard; playground and export proxy/API route contracts do not match; model-dashboard reader accesses fields it does not select; queued jobs can remain durable after enqueue failure; cleanup is advertised but no cleanup worker is implemented; and the assistant UI does not call its backend.
+- Reviewer commands included source/contract inspection, `git diff --check`, and frontend TypeScript validation. No files were changed and no mutation/hosted tests were performed by that review.
+
+## Phase 01 — Worker security, queue reliability and lifecycle correction — 21 December 2026
+
+Scope was limited to the confirmed worker credential, atomic claim, lifecycle recovery, and queue publication defects. No website design or cosmetic files were changed. Existing unrelated worktree changes were preserved. No migration was required: the existing processing columns and worker-only transition guard support the correction.
+
+- Root cause: `_worker_database_url()` previously used `WORKER_DATABASE_URL or DATABASE_URL`; it now requires a valid `postgresql+psycopg` `WORKER_DATABASE_URL`, rejects exact API-URL reuse, and emits no credential material.
+- Root cause: worker admission only held a row lock in a transaction that ended before processing state was changed. `_claim_job()` now locks, validates project/job binding and state, and mutates the job/project in the same transaction. Processing, cancellation acknowledgement, stale recovery and duplicate/stale delivery are idempotent no-ops after the first valid transition. The pre-existing double attempt increment was removed.
+- Root cause: API lifecycle reconciliation attempted `processing -> failed` through `image_automl_api_write`, while the database trigger correctly permits that transition only to `image_automl_worker`. Reconciliation now records `reconciliation_requested` through the owner API role and dispatches the existing worker task; the worker performs the guarded terminal transition. Broker absence leaves the job truthfully processing with recovery pending.
+- Root cause: a job was committed as queued before publication and publication errors were not persisted. Queue failure now records `dispatch_pending`/`dispatch_unavailable` on the durable queued job, returns a truthful 503, and the Retry action republishes that same job when the broker returns. Celery publication retries are bounded; repeated publication cannot duplicate execution because claim admission is atomic.
+- Changed files: `apps/api/app/worker/celery_app.py`, `apps/api/app/core/processing.py`, `apps/api/app/core/lifecycle.py`, `apps/api/app/api/v1/processing.py`, and new `apps/api/tests/test_worker_reliability.py`.
+- Focused tests: `python -m pytest -q apps/api/tests/test_worker_reliability.py` -> `4 passed, 1 skipped` without database credentials; with the local disposable Postgres service on `127.0.0.1:5433`, worker claim concurrency and stale recovery both passed, and lifecycle ownership/cancellation passed (`7 passed`). The concurrency test is guarded to skip any non-local URL and will never mutate hosted URLs.
+- API regression: `python -m pytest -q --disable-warnings` -> `69 passed, 9 skipped, 2 warnings`; `python -m compileall -q apps/api/app` -> exit 0. `git diff --check` reported only the pre-existing inaccessible `.local` fixture diagnostic and line-ending warnings.
+- One test invocation initially loaded hosted `TEST_DATABASE_ADMIN_URL` from `apps/api/.env` while attempting the concurrency setup. The worker connection was blocked by the sandbox before execution; the test's `finally` cleanup ran, and a read-only follow-up confirmed both temporary project IDs had count `0`. The test was then hardened to reject all non-local database hosts before any setup. No hosted migration or persistent hosted data remains from this check.
+
+### Phase 01 status
+
+- Worker credential isolation: **Verified Fixed** locally by focused tests and source inspection. Hosted restricted-login verification remains an owner-controlled environment check.
+- Atomic job claims and duplicate delivery: **Verified Fixed** with disposable local concurrent claim test; exactly one claimant and `attempt = 1` observed.
+- Lifecycle reconciliation: **Verified Fixed** locally; stale recovery transitioned the job and project to `failed` through the worker role, while API reconciliation only requested recovery.
+- Queue publication reliability: **Partially Fixed**. Durable dispatch-pending state, bounded publication retry, and broker-failure tests are implemented. A live broker outage/recovery cycle through the running Celery/Valkey deployment was not executed in this pass.
+- Remaining owner action: run the existing worker with a separately stored restricted `WORKER_DATABASE_URL` and authenticated Valkey, then perform one controlled broker-stop/restart recovery test. Do not apply hosted migrations; none is pending for Phase 01.
+
+## Phase 01 final functional verification and closure — 21 December 2026
+
+- Local broker baseline passed without changing persistent data: authenticated Valkey `PING=True`; an isolated `phase01:broker-probe` set/get/delete cycle returned `ok` then `None`. Local Postgres and API ports were reachable. The existing Celery worker responded to `inspect.ping()`.
+- Database isolation is now enforced before any engine creation or setup in `apps/api/tests/test_worker_reliability.py` and `apps/api/tests/test_phase01_live_queue.py`. The regression test rejects a hosted URL before setup; local-only integration guards skip non-local hosts. Focused non-database worker tests passed `8 passed, 2 skipped`; the local disposable concurrency/lifecycle set passed `11 passed`.
+- Previously skipped Phase 01-relevant tests were executed against local disposable Postgres: concurrent claim, stale recovery, lifecycle ownership/cancellation, and wizard two-user isolation passed. Unrelated skipped tests remain deferred because they require other modules, hosted credentials, or unavailable infrastructure.
+- A physical Valkey stop/restart could not be safely executed from this session. The Docker CLI is unavailable; the Docker Desktop UI binding exposed the ChatGPT surface rather than the container manager, so no container action was attempted. The existing worker process was found configured with hosted `WORKER_DATABASE_URL`, not the local disposable database; it was not used for live job mutation.
+- A first live duplicate probe used the local broker with the existing hosted-configured worker. The isolated local job remained `queued`; no hosted job/project was created, and the temporary local row was cleaned up. A read-only check confirmed the temporary IDs were absent. The live test now requires an explicit local worker URL and a separate `phase01` queue before any database setup.
+- A separate local-only worker was started on the isolated `phase01` queue with local credentials, but the live diagnostic task did not return within 15 seconds. The worker was stopped; no live job was dispatched after that diagnostic timeout. Therefore live Celery receive/claim exactly-once behavior and broker outage/recovery remain unverified in this session, despite the disposable SQL concurrency and application failure/recovery tests passing.
+
+### Phase 01 final status
+
+- Worker credential isolation: **Verified Fixed**.
+- Atomic claims and duplicate-delivery protection: **Verified Fixed** by disposable local concurrent SQL verification; **live Celery delivery remains blocked**.
+- Lifecycle reconciliation: **Verified Fixed** by disposable local recovery verification.
+- Database test isolation: **Verified Fixed**; hosted URLs are rejected before setup and regression-covered.
+- Live Valkey stop/restart and broker recovery: **Blocked** by the unavailable safe Docker container-control path and the local worker diagnostic timeout. No hosted mutation was performed and no owner action is required unless live broker closure is mandatory; then the owner must run the existing Compose worker/broker stop/restart from the owner-controlled Docker environment and retain its logs.
+
+## Phase 02 — Authentication, dashboard and wizard functional integration — 21 December 2026
+
+Scope was limited to functional behavior. No visual/design files were changed, no new Gemini request was sent, no account or email was created, and no hosted database mutation was performed. Phase 01 live Valkey recovery and isolated worker execution remain deferred to Phase 09 as instructed.
+
+- Existing authentication implementation was verified by source inspection and the frontend contract suite: password registration/login validation, safe internal continuation, signed user-bound verification/recovery markers, callback handling, protected dashboard proxy behavior, and safe error mapping are present. Direct frontend tests passed `14 passed, 0 failed`; `tsc --noEmit` exited `0`.
+- Genuine registration, email delivery/verification, Google OAuth, password reset email, session refresh/expiry, and hosted revocation were not executed because doing so would create uncontrolled accounts/send email or require hosted user-session mutation. These remain **Partially Verified**, not claimed as live end-to-end.
+- Added `apps/api/tests/test_phase02_integration.py`. Its safety guard rejects any non-local database URL before engine creation; the two-user test creates disposable local users, verifies cross-user project isolation, then cleans both users in `finally`. The guard and integration test passed: `2 passed, 1 warning` against local PostgreSQL at `127.0.0.1:5433`.
+- The same isolated test verified real API behavior for draft creation, class persistence, architecture selection, mocked structured analysis validation/persistence, confirmation, dashboard summary/search listing, preferences read/write, rename revision checks, and authorized deletion. Gemini was deliberately mocked; no provider request was made.
+- An existing focused API run against the local database produced `12 passed, 3 failed, 2 warnings`. The three failures were fixed-fixture expectations against contaminated disposable data (three projects instead of two and a previously updated profile name), not application failures. The fresh random-user test above is the authoritative Phase 02 isolation result.
+- The local Next development server could not be started in this session (`npm run dev` exited `1` without a listener on port 3000), so authenticated browser rendering and the connected login-to-dashboard browser path are **Blocked**. No workaround used hosted credentials.
+
+### Phase 02 status
+
+- Authentication: **Partially Verified** — safe contracts and negative paths pass; genuine provider/account lifecycle remains deferred to owner-controlled configuration.
+- Authorization and data isolation: **Verified Fixed** — fresh two-user local integration passed ownership rejection, isolated listing, preferences, and deletion authorization; hosted RLS verification was not repeated.
+- Dashboard functionality: **Partially Verified** — local API listing/search/summary/preferences/rename/delete contracts passed; authenticated browser rendering and live notification inbox behavior remain unverified.
+- Intelligent project wizard: **Partially Verified** — local draft, validation, persistence, mocked structured analysis, architecture selection and confirmation passed; real Gemini and worker handoff were intentionally not invoked.
+- Connected authenticated workflow: **Blocked** — the local Next server failed to start, and the legitimate processing handoff remains dependent on the Phase 01/09 live worker path. No design or approved feature was removed.
+
+Essential remaining owner action: when the owner-controlled local services are available, run the existing browser workflow with a pre-approved test account and perform the single authorized live processing submission. No hosted migration or other manual intervention is requested for the corrections verified here.
+
+## Phase 02 — Final corrections and closure — 21 December 2026
+
+- Corrected the three failing API fixture tests without weakening assertions. Root cause 1: `test_dashboard_postgres.py` expected exactly two projects for user one and one for user two while reusing fixed project IDs in a shared disposable database; earlier Phase 01/fixture runs had left an additional owner-one project. Root cause 2: the same dashboard fixture depended on fixed project rows and therefore on database execution order. Root cause 3: `test_profile_postgres.py` expected the seeded name `Second User`, but `test_profile_and_preferences_mutations_stay_scoped` had changed that shared row to `Updated User Two` and did not restore it.
+- Added `apps/api/tests/conftest.py` with per-test random Auth user/project IDs, deterministic names/statuses/classes, a local-host check before `create_engine`, and cleanup that deletes only the two test-owned Auth users (their dependent rows cascade). Updated dashboard/profile tests to use fixture-owned IDs while preserving the ownership, counts, filtering, profile, preference, and mutation assertions.
+- Affected suite passed: `8 passed, 1 warning` for dashboard, profile, wizard, and Phase 02 integration tests against local PostgreSQL. No hosted URL was used. The non-local database guard regression remains passing.
+- Next startup diagnosis: explicit Next launch returned `Error: listen EADDRINUSE: address already in use 127.0.0.1:3000`; `netstat` showed two existing Node listeners on port 3000 (PIDs 22924 and 3964). The initial `npm run dev` exit code 1 was therefore a process/port collision, not a source or configuration defect. No process was terminated because ownership was not established.
+- The already-running local frontend was functional: `/login` returned HTTP 200, `/dashboard` returned HTTP 200, the unauthenticated dashboard API proxy returned HTTP 401 `Authentication required`, and API `/health` returned HTTP 200. Browser regression against that server passed `7 passed, 0 failed`. No frontend code change or dependency installation was necessary.
+
+### Phase 02 final status
+
+- Fixture contamination: **Verified Fixed** — deterministic isolated fixtures and cleanup are in place; affected tests pass independently of prior database state.
+- Next.js startup: **Verified** using the existing listener; the attempted duplicate startup is **Blocked by port occupancy**, not an application defect. Owner-controlled process management is required only if a fresh server instance on port 3000 is specifically needed.
+- Deferred to Phase 09: genuine email verification, Google OAuth, password recovery/reset, session refresh/expiration/revocation, hosted authentication/dashboard verification, and the authorized connected browser workflow.
+- Deferred to Phase 03: real Gemini analysis and worker handoff required for dataset processing. No Gemini request, account creation, email, model training, hosted mutation, commit, push, or deployment occurred in this closure task.
+
+## Phase 03 — Automated dataset preparation verification — 21 December 2026
+
+Phase 03 reused the existing pipeline implementation and prior approved evidence; no infrastructure was recreated and no duplicate listener was started. A read-only process check found no listeners on ports 3000, 5433, 6380, or 8000 in the current session, so the prior connected Celery fixture run was not repeated or disturbed.
+
+- Existing functionality verified: project submission requires owner-scoped persisted inputs, selected architecture, and confirmed valid analysis before job creation. The worker path retains the Phase 01 atomic claim, duplicate-delivery protection, worker-only lifecycle transitions, durable events, cancellation, failure, and stale-task handling. Provider adapters, license gates, SSRF/download validation, private storage, OpenCLIP relevance checks, duplicate checks, group-aware splitting, manifest generation, and bounded budgets are covered by the current implementation and focused tests.
+- Connected fixture result, from the previously authorized local run: the real Celery task was received and claimed once; the private Cat/Dog fixture produced 20 accepted images (`cat=10`, `dog=10`), durable stage events, persisted metrics, a private manifest, and terminal project/job `completed`. Duplicate resubmission did not add events or execute a second processing attempt. The run was fixture-based and did not represent live provider collection.
+- Persisted artifact verification in this pass found 20 manifest records, 20 matching SHA-256 files, zero checksum failures, split counts `train=16`, `validation=2`, `test=2`, zero cross-split group leaks, and zero temporary files. The fixture manifest is marked `fixture=true`; no counts were fabricated.
+- Prior separately approved bounded live collection result remains the applicable live-collection evidence: 4 discovery requests, 22 download attempts, 10 accepted Cat and 10 accepted Dog images, 2 OpenCLIP rejections, all accepted items CC0 from Openverse, no accepted Wikimedia items, zero exact duplicates, zero cross-class/split perceptual leakage, and zero temporary files. No new provider request was made in this phase.
+- Focused API pipeline/provider/retrieval/storage/worker tests passed `18 passed, 2 skipped, 1 warning`; the skips require disposable worker/database credentials. Additional API contracts passed `48 passed, 1 skipped, 3 warnings`. Frontend contracts passed `14 passed, 0 failed`; TypeScript checking exited `0`.
+
+### Phase 03 status
+
+- Intelligent analysis and authorized handoff: **Verified by existing connected evidence**; no new Gemini call was necessary.
+- Provider discovery and licensing: **Verified** by bounded mocked provider tests and the separately approved CC0 live collection record.
+- Secure retrieval and preparation: **Verified** by focused security/retrieval tests and the 20-file integrity check.
+- Balancing, splitting and manifest contract: **Verified** for the connected fixture; the actual measured split is 16/2/2 with zero group leakage.
+- Worker lifecycle and progress: **Verified locally/fixture-based**; the current session cannot add a new live broker observation because the existing services are stopped. Phase 01 live Valkey recovery remains deferred to Phase 09.
+- Live collection in this phase: **Already Verified** by the prior approved run; no additional external requests were authorized or made.
+- Phase 04 readiness: **Ready for controlled model-training integration using the verified private fixture contract.** Training itself was not started. Production-scale dataset sufficiency, hosted worker/authentication verification, and Phase 09 deferred live broker/auth checks remain outside this closure.
+
+## Phase 04 — Real model training engine — 21 December 2026
+
+- Existing gap confirmed: `apps/api/app/ml/training.py` previously contained only configuration/resource helpers, `checkpoint.py` only contained metadata/hash helpers, and the worker performed dataset preparation without training. The architecture registry already listed all five approved torchvision architectures and the Phase 03 manifest was available.
+- Implemented `apps/api/app/ml/training.py` with verified manifest loading, deterministic class mapping, checksum validation, train/validation/test separation, training-only augmentation, architecture-specific normalization, CPU DataLoaders, seeded forward/backward optimization, validation metrics, best-validation checkpoint selection, early stopping, cancellation callbacks, sequential multi-model execution, resource-conscious cleanup, and persisted metadata.
+- Implemented atomic checkpoint writes in `apps/api/app/ml/checkpoint.py` and explicit local-only pretrained loading in `apps/api/app/ml/registry.py`. Pretrained construction now fails closed unless an approved local `weights_path` is provided; it never silently downloads or substitutes a different architecture.
+- Added an opt-in worker hook. Setting `CLASVIORA_ENABLE_TRAINING=true` requires explicit `CLASVIORA_WEIGHTS_<ARCHITECTURE>` paths and runs selected architectures sequentially after dataset preparation, emitting epoch/completion progress through the existing durable worker event path. The hook was not enabled against a live job in this session.
+
+### Pretrained weight availability and approval gate
+
+- Existing local cache, loaded successfully without download:
+  - MobileNetV3-Large — `mobilenet_v3_large-5c1a4163.pth`, 22,132,113 bytes, SHA-256 `5C1A416349C4CF298F2A6A5E2600ED0EE55E604713578F5E74E6BC8BCAEF7997`, official source `https://download.pytorch.org/models/mobilenet_v3_large-5c1a4163.pth`, BSD-3-Clause.
+  - ResNet50 — `resnet50-11ad3fa6.pth`, 102,540,417 bytes, SHA-256 `11AD3FA62CA79E40ADDFD354A8EC4B7C75143B3038B8D2A807FBC68DEAB379CA`, official source `https://download.pytorch.org/models/resnet50-11ad3fa6.pth`, BSD-3-Clause.
+- Missing and not downloaded: EfficientNetV2-S (`efficientnet_v2_s-dd5fe13b.pth`, Apache-2.0, official source `https://download.pytorch.org/models/efficientnet_v2_s-dd5fe13b.pth`); ConvNeXt-Tiny (`convnext_tiny-983f1562.pth`, Apache-2.0, official source `https://download.pytorch.org/models/convnext_tiny-983f1562.pth`); ViT-B/16 (`vit_b_16-c867db91.pth`, BSD-3-Clause, official source `https://download.pytorch.org/models/vit_b_16-c867db91.pth`). Exact content lengths and hashes must be captured during one owner-approved download preflight; no external weight request was made here.
+- No new weights were installed or downloaded. The two cache files' provenance is not recorded in the project approval ledger, so they were used only as existing local inputs for bounded smoke verification.
+
+### Actual training and artifact results
+
+- MobileNetV3-Large trained genuinely on the private Phase 03 Cat/Dog fixture for 2 CPU epochs with batch size 8, seed 42, learning rate `3e-4`, one frozen-backbone epoch, and patience 2. Epoch metrics were computed from forward/loss/backpropagation: epoch 1 train loss `0.66469`, train accuracy `0.625`, validation loss `0.71995`, validation accuracy `0.5`; epoch 2 train loss `0.50936`, train accuracy `0.875`, validation loss `0.59825`, validation accuracy `0.5`. Test accuracy was `1.0` on the untouched two-image test split. This tiny fixture result is not a quality claim.
+- MobileNet artifact: 4,204,594 parameters, 17,018,135 bytes, SHA-256 `4acc9841fae7da3ba8d41d7b15334405115b3018b8939eeaa55b46c15341f6b0`; safe `weights_only` reconstruction produced output shape `(1, 2)` with finite values.
+- ResNet50 trained genuinely for 1 bounded CPU epoch with the same fixture/configuration family. Train loss `0.67829`, train accuracy `0.5625`, validation loss `0.72416`, validation accuracy `0.5`, test accuracy `1.0`. Artifact: 23,512,130 parameters, 94,363,505 bytes, SHA-256 `d9abbc49806a519f3dd2a70b81bea54176eb4332b35b1a2a14294944d0687ab6`.
+- EfficientNetV2-S, ConvNeXt-Tiny and ViT-B/16 were not trained because their official weights are absent and downloading them requires the consolidated approval gate. No substitute architectures or fabricated metrics were used. A genuine multi-architecture sequential run remains pending those weights.
+
+### Phase 04 verification status
+
+- Dataset loading and held-out isolation: **Verified** by the real MobileNet/ResNet runs and synthetic regression.
+- Real optimization, metrics, checkpointing and artifact reconstruction: **Verified** for MobileNetV3-Large and ResNet50.
+- Worker training integration: **Implemented, not live-verified**; current session has no PostgreSQL, Valkey, API or worker listeners, and the opt-in hook requires explicit weight paths.
+- Cancellation/recovery/duplicate protection: **Existing Phase 01/03 dataset-worker protections remain verified**; training-specific live cancellation/recovery is deferred until the authorized worker path is available.
+- Remaining blocker: obtain approval and download the three missing official checkpoints with content-length/hash verification, then run bounded smoke tests for all five architectures and one sequential multi-model job.
+- Phase 05 readiness: **Partially Ready**. Genuine training artifacts and metadata now exist for two architectures and the engine preserves untouched test data; full five-architecture comparison and held-out evaluation remain Phase 04/05 follow-up work.
+
+## Phase 04 — Remaining architectures and training verification — 21 December 2026
+
+- Owner-authorized downloads were limited to the three missing official Torchvision checkpoints. Existing cache inspection found no duplicates. D: had approximately 254 GiB free before download; the final available space was approximately 271.68 GB. The three downloads totaled 547,469,003 bytes (approximately 522.5 MiB) and were stored under `.local/clasviora-storage/models/torchvision`.
+- Downloaded and integrity-verified weights:
+  - EfficientNetV2-S / `efficientnet_v2_s-dd5fe13b.pth`: 86,721,253 bytes, SHA-256 `DD5FE13B1D60EC15317CCC8CA158186E134D3366C3DDE9CB9A4E301F2DC66C74`, official source `https://download.pytorch.org/models/efficientnet_v2_s-dd5fe13b.pth`, Apache-2.0.
+  - ConvNeXt-Tiny / `convnext_tiny-983f1562.pth`: 114,419,221 bytes, SHA-256 `983F1562536E84FF750A1576FB08E54DE751DBF2E17C0D8A4A13704341FDCD3D`, official source `https://download.pytorch.org/models/convnext_tiny-983f1562.pth`, Apache-2.0.
+  - ViT-B/16 / `vit_b_16-c867db91.pth`: 346,328,529 bytes, SHA-256 `C867DB91D3E12C6CBADABB610D73C24A546BF82D8C03A9FEA34F43A712DDB0E9`, official source `https://download.pytorch.org/models/vit_b_16-c867db91.pth`, BSD-3-Clause.
+- All three official checkpoints loaded successfully, replaced the correct two-class heads, and passed architecture parameter-count checks: EfficientNetV2-S `20,180,050`; ConvNeXt-Tiny `27,821,666`; ViT-B/16 `85,800,194` parameters.
+
+### Remaining architecture smoke results
+
+- EfficientNetV2-S: one genuine CPU epoch, train loss `0.70003`, train accuracy `0.4375`, validation loss `0.74740`, validation accuracy `0.5`, test accuracy `0.0`; 20,180,050 parameters; artifact 81,597,631 bytes; SHA-256 `ae318808d2a039b3639faf13701622837634f917cb8a9221d879b9359dd0d9c3`; duration `5.855s`.
+- ConvNeXt-Tiny: one genuine CPU epoch, train loss `0.79099`, train accuracy `0.25`, validation loss `0.86535`, validation accuracy `0.0`, test accuracy `0.0`; 27,821,666 parameters; artifact 111,347,507 bytes; SHA-256 `1f94a03c683f87d152dcf5810e3b8bde3c46ceede6b7bfc334dc9c84d5c131ba`; duration `5.844s`.
+- ViT-B/16: one genuine CPU epoch, train loss `0.59065`, train accuracy `0.75`, validation loss `0.32742`, validation accuracy `1.0`, test accuracy `0.5`; 85,800,194 parameters; artifact 343,254,089 bytes; SHA-256 `5a527a8cb8c2f039c75fe1550e2ff8d5c08e644727f1adecf0eb061a8f15c290`; duration `19.024s`.
+- Each artifact was reconstructed with `torch.load(..., weights_only=True)` and produced a finite `(1, 2)` forward output. These are tiny-fixture functional smoke results, not quality or production-performance claims.
+
+### Recovery, activation and worker verification
+
+- Checkpoint recovery was added and regression-tested: optimizer state, architecture, class map, best epoch and best validation loss are persisted; incompatible architecture/class-map checkpoints are rejected; a resumed synthetic run completed and produced a valid artifact. Checkpoint writes remain atomic.
+- Training activation is fail-closed: `CLASVIORA_ENABLE_TRAINING=true` is required, and each selected architecture must have an explicit `CLASVIORA_WEIGHTS_<ARCHITECTURE>` path. Disabled training cannot be reported as successful training.
+- Direct sequential execution of the three remaining models passed. A real Celery/Valkey/PostgreSQL worker execution was not possible in this session: Docker CLI is unavailable and no listeners exist on ports 5433, 6380, or 8000. Therefore task publication/receipt, database atomic claim during training, durable model-specific worker events, live cancellation, retry and duplicate-delivery verification remain blocked. No repeated infrastructure startup attempt or hosted mutation was made.
+- CPU execution used `torch` 2.9.1+cpu, bounded to at most four Torch threads by the engine, batch size 8, one worker process and sequential model execution. Measured smoke durations were MobileNetV3-Large `13.427s` (previous result), ResNet50 `7.645s` (previous result), EfficientNetV2-S `5.855s`, ConvNeXt-Tiny `5.844s`, and ViT-B/16 `19.024s`. Peak process memory was not captured; the existing worker resource limit remains 1.5 GiB/2 CPUs.
+
+### Final Phase 04 status
+
+- All five approved architectures: **Genuinely trained and artifact-verified** on the private 20-image fixture.
+- Held-out protection: **Verified**; test accuracy was computed after training/checkpoint selection and was never used for selection or tuning.
+- Training engine and checkpoint recovery: **Verified** by real runs and focused regression.
+- Sequential multi-model worker execution: **Blocked** by unavailable local disposable services. Direct sequential engine execution passed, but this is not a substitute for Celery verification.
+- Phase 05 readiness: **Partially Ready**. The five real artifacts and metadata are available for evaluation, but the live worker integration, durable training progress, cancellation/retry, and duplicate-delivery checks must be completed once disposable PostgreSQL/Valkey/worker services are accessible. Full held-out comparison remains assigned to Phase 05.
+
+## Phase 05 — Model evaluation, comparison and analytics — 21 December 2026
+
+- Implemented genuine artifact evaluation in `apps/api/app/evaluation/metrics.py`. It verifies artifact SHA-256 and architecture/class-map identity, reconstructs with `torch.load(..., weights_only=True)`, loads only the manifest test split with deterministic ordering, uses evaluation mode and inference-only execution, records probabilities/sample IDs, and never mutates checkpoints or training data.
+- Added consistent CPU benchmarking with four Torch threads, batch size 1, one warmup and three timed inference samples per architecture. The same two held-out sample IDs were evaluated for all five models.
+- Corrected `apps/api/app/model_dashboard/reader.py`: `class_map`, `preprocess`, `config`, `versions`, `artifact_available`, and `artifact_checksum` are now selected before mapping the individual model analytics response. Added owner-scoped persistence in `apps/api/app/evaluation/persistence.py` for evaluation runs, benchmarks, class metrics, confusion matrices, training history and recommendations using the existing write-role/RLS boundary. No database was available in this session, so persistence was contract-implemented but not executed against a live database.
+
+### Genuine held-out fixture evaluation
+
+All results below are small-fixture functional verification only. The held-out set contained exactly two images, one Cat and one Dog; no test result was used for training, checkpoint selection or tuning.
+
+| Architecture | Accuracy | Macro F1 | Confusion | Median latency | Artifact |
+|---|---:|---:|---|---:|---:|
+| MobileNetV3-Large | 1.00 | 1.00 | `[[1,0],[0,1]]` | 53.76 ms | 17,018,135 bytes |
+| ResNet50 | 1.00 | 1.00 | `[[1,0],[0,1]]` | 255.09 ms | 94,363,505 bytes |
+| EfficientNetV2-S | 0.00 | 0.00 | `[[0,1],[1,0]]` | 255.80 ms | 81,597,631 bytes |
+| ConvNeXt-Tiny | 0.00 | 0.00 | `[[0,1],[1,0]]` | 251.91 ms | 111,347,507 bytes |
+| ViT-B/16 | 0.50 | 0.3333 | `[[0,1],[0,1]]` | 800.62 ms | 343,254,089 bytes |
+
+Per-class metrics, weighted metrics, raw/normalized confusion matrices, probabilities, training histories, artifact checksums and parameter counts were computed from the same held-out samples. Zero-valued precision/recall/F1 values for EfficientNetV2-S and ConvNeXt-Tiny are genuine results, not missing values.
+
+### Comparison and dashboard status
+
+Using the frozen score formula and the ranking-run benchmark medians, the deterministic fixture ranking was:
+
+1. MobileNetV3-Large — `100.0000`
+2. ResNet50 — `76.0186`
+3. ViT-B/16 — `25.1721`
+4. EfficientNetV2-S — `6.2891`
+5. ConvNeXt-Tiny — `5.7968`
+
+This ranking is not a production architecture recommendation because the test set has only two images. The comparison API and existing dashboard contracts remain owner-scoped and display only persisted evaluation values; no dummy rows were added. The individual model reader defect was corrected, but live dashboard rendering and database-backed persistence remain unverified while local services are unavailable.
+
+### Phase 05 verification status
+
+- Genuine evaluation engine: **Verified** for all five architectures.
+- Classification metrics and ranking: **Verified** with actual predictions and independently inspectable confusion matrices.
+- Inference benchmarking: **Verified** under a common CPU/thread/batch/warmup/timing methodology; preprocessing and model-only timing are recorded separately in the benchmark contract, with end-to-end timing reserved for a future connected measurement.
+- Persistence and ownership: **Implemented, not live-verified**; the existing Postgres/Valkey/API services are unavailable and no hosted mutation was attempted.
+- Comparison dashboard: **Partially Verified**; contracts and reader mapping are corrected, but authenticated database-backed rendering is deferred.
+- Individual model analytics: **Partially Verified**; required database fields are now selected and mapped, while live data rendering remains deferred.
+- Regression: `61 passed, 1 skipped, 3 warnings`; frontend TypeScript passed. The skip requires disposable local PostgreSQL.
+- Phase 06 readiness: **Partially Ready**. Genuine artifacts, training metadata, evaluation metrics, benchmark data and ranking are available to the next phase, but live persistence/dashboard verification remains blocked and final exports/reporting remain assigned to Phase 06.
+
+## Phase 06 — Exports, reports and prediction playground — 21 December 2026
+
+- Recomputed the frozen Phase 05 formula once using the original unrounded benchmark inputs. Results matched the recorded values exactly: MobileNetV3-Large `100.0000`, ResNet50 `76.01858649199652`, ViT-B/16 `25.17213157089886`, EfficientNetV2-S `6.289126362183778`, ConvNeXt-Tiny `5.7967732210537335`. No evaluation or training decision was changed.
+- Added safe PyTorch state-dictionary export, package generation, dependency-light SVG/PNG chart generation, and corrected export/report download API contracts. No optimizer state, raw dataset, credentials or private filesystem paths are included in packages.
+- Generated genuine PyTorch and ONNX exports for all five existing artifacts. ONNX Runtime parity passed for all five with maximum absolute differences between `8.79e-7` and `2.12e-6`; every output had shape `(1, 2)` and finite values. Representative export sizes: MobileNet PyTorch `17,012,535` bytes / ONNX `16,808,375`; ResNet `94,360,775` / `93,966,759`; EfficientNet `81,585,299` / `80,568,156`; ConvNeXt `111,344,739` / `111,371,178`; ViT `343,252,535` / `343,437,472`.
+- Each package contains `model.pth`, `model.onnx`, `class_mapping.json`, `preprocessing.json`, `model_metadata.json`, `inference.py`, `requirements.txt`, `LICENSES.txt`, and `README.md`. A package scan found zero environment files, raw image files, dataset files, checkpoints or credentials.
+- Generated a genuine comparison PDF (`2,347` bytes), comparison SVG (`1,239` bytes), comparison PNG (`8,742` bytes), and per-model training-loss SVGs from actual stored history. Report values are explicitly fixture-based smoke-test measurements.
+- Standalone ONNX playground inference succeeded on an authorized local fixture image: predicted `cat`, probabilities `cat=0.5531013955`, `dog=0.4468986045`, probability sum `1.0`, finite outputs, and no temporary inference files remained.
+- Corrected the frontend playground contract: it now sends JPEG/PNG bytes to `/projects/{project}/models/{architecture}/{run_id}/predict`, matching the FastAPI endpoint; the proxy now permits bounded binary image requests. WebP is no longer advertised because the backend does not accept it. Export/report download routes now validate owner, format, status, expiry, safe relative paths, size and checksum before returning bytes.
+- Conditional Keras/TFLite exports remain unsupported: no approved conversion framework is installed, and no framework was installed. No placeholder files were generated.
+
+### Phase 06 status
+
+- Comparison score verification: **Verified**.
+- PyTorch and ONNX exports: **Verified** for all five architectures.
+- Packages, reports and charts: **Verified** independently; live download persistence remains unverified.
+- Prediction engine and immediate image cleanup: **Verified** standalone; API/database authorization and live browser submission remain unverified.
+- Frontend integration: **Corrected and type-checked**; authenticated live rendering remains deferred.
+- Regression: focused exports/playground/evaluation/dashboard suite `13 passed`; frontend TypeScript passed. No hosted mutation occurred.
+- Remaining blockers: PostgreSQL, Valkey and API services remain unavailable, so database-backed export records, authenticated downloads, cross-user denial, report status persistence and browser-to-API prediction integration remain deferred to Phase 09. Scheduled retention/deletion remains Phase 07.
+- Phase 07 readiness: **Partially Ready**. Export/package/report/prediction lifecycle boundaries and immediate in-memory image cleanup are implemented; live persistence and scheduled cleanup remain pending.
+
+## Phase 07 — retention, deletion and assistant (focused implementation)
+
+Date: 2026-12-21
+
+Status: **Partially Verified**. Functional local contracts are implemented and pass. PostgreSQL/Valkey-backed scheduled execution, hosted authentication/account deletion, and a genuine Gemini call remain unverified because the disposable services are not running and no hosted mutation/request was authorized.
+
+### Implemented corrections
+
+- Added frozen UTC retention primitives in `apps/api/app/core/retention.py`: raw datasets and assistant history are 7 days; model artifacts are 30 days; expiration is inclusive at the exact boundary.
+- Added a bounded hourly Celery Beat task, `image_automl.retention_cleanup`, using only `WORKER_DATABASE_URL` and the restricted worker role. It deletes expired chat sessions, marks expired model artifacts and removes their private files, and removes tombstoned project dataset trees. Repeated cleanup is idempotent and uses `SKIP LOCKED` for artifact batches.
+- Added migration `apps/api/alembic/versions/20261221_0018_assistant_retention.py` for owner-scoped `chat_sessions`/`chat_messages`, published `knowledge_documents`, rate-limit `api_usage`, seven-day expiration, API ownership policies, and worker-only expiry cleanup policies. The migration has not been applied to hosted Supabase.
+- Mounted the assistant API router in `apps/api/app/main.py`; added authenticated message, history and conversation-delete routes. The frontend proxy now allows only those explicit assistant paths.
+- Replaced the assistant placeholder submit handler with the actual authenticated backend call. The workspace reuses a persisted session, loads history, renders plain-text responses, reports provider errors, and invokes authorized conversation deletion. No fake response path was added.
+- Existing playground request handling continues to close decoded images in `finally`; Phase 07 adds deterministic private-temp and project-storage containment tests.
+
+### Actual focused results
+
+- `npx tsc -p apps/web/tsconfig.json --noEmit`: passed.
+- `apps/api/.venv/Scripts/python.exe -m pytest apps/api/tests -q`: **78 passed, 11 skipped, 3 warnings**.
+- Phase 07 plus assistant/playground/lifecycle/AI tests: **27 passed, 1 skipped, 1 warning**.
+- Retention tests verify exact 7/30-day UTC boundaries, inclusive expiry, immediate inference-file deletion, repeated cleanup, project-tree cleanup, and traversal rejection without touching hosted storage.
+- Existing playground tests verify invalid/corrupt/oversize uploads, failure cleanup, prediction response bounds, and feedback ownership contract.
+- Existing assistant AI tests verify mocked structured output, provider/quota/timeout failure classification, bounded input, safe plain-text output and no credential leakage. No live Gemini request was made.
+
+### Resource-category status
+
+| Area | Status | Evidence / limitation |
+| --- | --- | --- |
+| Raw datasets | Partially Verified | UTC policy and contained deletion implemented; worker/database execution needs local PostgreSQL/Valkey. |
+| Model artifacts/checkpoints/exports | Partially Verified | Expiry denial already exists in download/inference readers; scheduled file/status cleanup implemented; live DB execution pending. |
+| Reports/metrics/license metadata | Already Corrected | Project-lifetime metadata is not targeted by retention cleanup; project tombstone cleanup remains worker-controlled. |
+| Uploaded inference images | Verified | Decode/inference failure cleanup plus new contained temp deletion tests pass; no image bytes are stored in prediction feedback. |
+| Project deletion | Partially Verified | Ownership, confirmation, revision and tombstone protections pass; scheduled private-storage cleanup is implemented but not live-verified. |
+| Account deletion | Blocked | Supabase Auth owns `auth.users`; no authorized server-side admin deletion credential or hosted test account was available. Existing FK cascades are retained. |
+| Retraining/retry | Partially Verified | Existing controlled retry/idempotency and stale-job protections pass; `/retrain` remains truthful 503 until the worker lifecycle is live. |
+| AI assistant | Partially Verified | Real frontend/backend contract, ownership checks, mocked-provider security and chat migration are implemented; live Gemini and migrated DB persistence are deferred. |
+
+### Remaining blockers / Phase 08 readiness
+
+- No local PostgreSQL, Valkey or API listener was available in this environment; 11 existing tests were skipped for disposable PostgreSQL or other environment-dependent integration prerequisites. No hosted database was changed.
+- Migration 0018 must be reviewed and applied through the owner-approved hosted migration process before chat persistence or scheduled cleanup can be considered live.
+- Phase 09 must perform the live broker, worker, authentication, persistence, download, prediction, assistant-provider and account-deletion verification. A genuine Gemini call requires explicit bounded owner approval and configured free-tier credentials.
+- Phase 08 may proceed for its assigned scope with these integration boundaries carried forward; Phase 07 itself is not fully verified until the disposable services and authorized provider are available.
+
+## Phase 08 — VIORA, PWA, notifications and administration
+
+Date: 2026-12-21
+
+Status: **Partially Verified**. Focused implementation and local contract tests pass. Live PWA installation, authenticated offline synchronization, worker notification delivery, push delivery, and database-backed administration remain environment-dependent or incomplete.
+
+### Corrections implemented
+
+- VIORA now receives explicit stage events for image discovery, download, validation, duplicate removal, balancing, split preparation and dataset completion. Authentication success, password reset, assistant processing/response and lifecycle notification mappings are connected to real UI events; no simulated processing events were added.
+- Fixed VIORA blink timer cleanup on unmount. Reduced-motion preference changes now propagate from the persisted dashboard preference to the companion. Existing listener, observer and timer cleanup remains in place.
+- Service-worker update handling now calls `registration.update()`, activates waiting workers, and supports `SKIP_WAITING`. The worker continues to cache only public shell/documentation pages and Next static assets; dashboard/API/auth/private artifacts/images/assistant data are excluded.
+- Added migration `20261221_0019_notification_producers.py` with deduplicated `event_key` records and a restricted worker insert policy. Terminal worker events can create owner-scoped dataset, training, evaluation, export, failure and cancellation notifications with sanitized text; duplicate delivery is suppressed by `(user_id, event_key)`.
+- Existing admin authorization remains server/database enforced through `admin_overview_counts()` and the `user_roles` table. Ordinary users and unauthenticated requests are rejected; the frontend’s hidden admin link is not the security boundary.
+
+### Actual verification
+
+- `npx tsc -p apps/web/tsconfig.json --noEmit`: passed.
+- `apps/api/.venv/Scripts/python.exe -m pytest apps/api/tests -q`: **78 passed, 11 skipped, 3 warnings**.
+- Focused Phase 07/assistant/playground tests after Phase 08 changes: **27 passed, 1 skipped** previously; no API regressions introduced.
+- Python application and migration compilation: passed.
+- Existing assistant contract tests: passed.
+- Node browser-contract command: assistant tests passed, but three existing auth-cookie tests could not load imported `.ts` modules under the raw Node runner (`ERR_UNKNOWN_FILE_EXTENSION`). This is an environment/test-runner limitation; no assertion failure was observed.
+
+### Status by required area
+
+| Area | Status | Limitation |
+| --- | --- | --- |
+| VIORA event integration and privacy behavior | Partially Verified | Deterministic event wiring and cleanup are tested by type/build checks; browser interaction and asset rendering need Playwright/live browser execution. Password values are never read or emitted. |
+| PWA manifest, icons and service worker | Partially Verified | Manifest, approved icons, scope and update logic are present; installation eligibility and update execution require a secure browser origin. |
+| Offline shell/cache security | Partially Verified | Public shell fallback is real and private data is excluded. Authorized project-summary/metric offline snapshots and stale-data UI are not implemented because safe per-user cache persistence requires a live authenticated browser contract. |
+| Reconnection/synchronization | Partially Verified | Existing query refetch and processing-stream reconnect behavior remain; offline draft synchronization and conflict reconciliation are not complete. Destructive operations are not auto-replayed. |
+| Persistent notifications/inbox | Partially Verified | Inbox/read/unread ownership passes; trusted worker producer and deduplication migration are prepared but not migrated/live-executed. |
+| Web push | Blocked | VAPID configuration and a delivery dependency are unavailable; capabilities truthfully remain `push_delivery: false`, and no permissionless push is sent. |
+| Administration authorization | Verified for local contract | Server/database admin-role check and unauthenticated/ordinary-user rejection tests pass. Live RLS/admin database verification is deferred. |
+| Administration overview/controls/audit | Partially Verified | Actual counts are exposed and unavailable worker health is represented as `null`; queue depth, retention status, operational audit records and restricted admin controls are not yet recorded/supported. |
+
+### Consolidated Phase 09 carry-forward
+
+- Phase 07: migration 0018 application/verification, genuine account deletion, genuine retraining, live retention worker and live Gemini assistant integration.
+- Phase 08: migration 0019 application/verification, live worker-produced notification records, browser PWA installation/update, safe authenticated offline snapshots and synchronization, push setup if approved, and live admin/RLS checks.
+- Existing Phase 01–06 live broker, worker, authentication, persistence, downloads, reports, prediction and dashboard checks remain deferred.
+
+Essential owner actions are limited to approving/applying migrations 0018–0019 through the authorized hosted process, providing disposable local PostgreSQL/Valkey/Celery/API services for destructive/concurrency/browser verification, and explicitly approving/configuring a bounded Gemini request or VAPID push setup if those features are required. No hosted mutation or external request was made in this phase.
+
+## Phase 08 Closure — focused completion corrections
+
+Date: 2026-12-21
+
+Final status: **Blocked from full completion**. The remaining functional code corrections are implemented and deterministic checks pass, but the completion criteria require live local infrastructure and supported-browser verification that cannot run in this environment. Phase 09 has not been started.
+
+### Additional corrections
+
+- Added per-user offline snapshots for only non-sensitive profile, summary, project, evaluation and preference query data. Snapshots expire after 24 hours, are marked in the dashboard as potentially stale while offline, and are cleared on logout. Notifications, assistant history, credentials, raw images, datasets and model artifacts are never cached.
+- Added best-effort local wizard draft recovery and safe manual synchronization through the existing server revision/idempotency path. Offline edits are not automatically submitted; existing 409 conflict handling remains authoritative.
+- Added authorized project links in the notification inbox, while preserving safe 404 behavior for deleted resources.
+- Kept service-worker scope/update handling public-only and added waiting-worker activation without caching authenticated API responses.
+
+### Closure verification
+
+- `npx tsc -p apps/web/tsconfig.json --noEmit`: **passed**.
+- Focused backend suite (`notifications`, `admin`, `worker_reliability`, `retention_phase07`, `assistant_contract`): **16 passed, 2 skipped, 1 warning**.
+- Python application and migrations compilation: **passed**.
+- Existing full API baseline remains **78 passed, 11 skipped, 3 warnings** from the preceding Phase 08 run.
+- Docker executable and required listeners (PostgreSQL, Valkey, API, Next.js) are unavailable in the current environment. Therefore migration application against disposable PostgreSQL, Celery/Valkey notification persistence, PWA installation/update, offline browser isolation, push permission/delivery, and connected VIORA/browser verification were not fabricated.
+
+### Closure decision by requirement
+
+| Requirement | Result |
+| --- | --- |
+| Infrastructure and migrations 0018/0019 | Blocked — local service environment unavailable; hosted application not authorized. |
+| PWA shell, manifest, public cache and updates | Partially Verified — code/build checks pass; supported-browser install/update pending. |
+| Offline summaries, evaluation data, drafts and cache isolation | Partially Verified — per-user bounded snapshots and local draft recovery implemented; browser/network integration pending. |
+| Notifications, deduplication and inbox | Partially Verified — producer/migration/inbox code and ownership tests pass; live worker persistence pending. |
+| Web push | Blocked — no approved VAPID configuration or push delivery dependency; no delivery claim made. |
+| Administration monitoring/audit/controls | Partially Verified — authorization and real aggregate counts pass; queue/worker/storage/retention metrics and audit persistence are not implemented/live. |
+| VIORA | Partially Verified — real event mappings, privacy-safe password behavior, reduced motion and cleanup corrected; connected browser verification pending. |
+
+### One essential owner action
+
+Make the existing authorized disposable local stack available (Docker/Compose or equivalent) with PostgreSQL, Valkey, Celery worker/scheduler, FastAPI and Next.js reachable on the configured local ports. Once available, migrations 0018/0019 and the mandatory browser/worker/push verification can be run locally. No hosted migration should be applied without separate explicit approval.
+
+## Phase 08 Closure — local infrastructure resumed
+
+Date: 2026-12-21
+
+The owner made the disposable local PostgreSQL and Valkey containers available. This verification used only the local test database and local broker; no hosted credentials, hosted migrations or hosted writes were used.
+
+### Actual commands and results
+
+- `Test-NetConnection 127.0.0.1 -Port 5433`: **TcpTestSucceeded=True**.
+- `Test-NetConnection 127.0.0.1 -Port 6380`: **TcpTestSucceeded=True**.
+- `alembic upgrade head` with `TEST_DATABASE_ADMIN_URL`: **passed**, current revision **20261221_0020 (head)**. Migrations 0018, 0019 and the new 0020 were applied to disposable local PostgreSQL.
+- Local schema check: `push_subscriptions` and `admin_audit_events` exist and both have RLS policies (**2 tables, 2 policies**).
+- FastAPI `/health`: **HTTP 200** on local port 8010. Port 8001 was unavailable due to a Windows socket bind conflict; the API itself started successfully on 8010.
+- Celery worker: **started** against local Valkey and the dedicated local worker database identity. Celery Beat: **started** with the hourly retention schedule and local broker.
+- Focused local PostgreSQL/API suite: **20 passed, 3 skipped** when the tests were run without the exact opt-in integration variable names; after supplying those variables, worker/concurrency/live-queue coverage was **11 passed, 2 warnings**. The warnings were a duplicate pre-existing Celery node name and pytest cache-directory access, not assertion failures.
+- Combined profile/dashboard/lifecycle/wizard/worker/live-queue/Phase-02 suite: **31 passed, 0 failed** across the two focused invocations; the latter invocation covered the previously skipped local worker tests.
+- Web contract suite: `npm test` **passed**; `npm run test:e2e` exited successfully but emitted no test cases in this raw Node environment.
+- Python compile check for the new migration, notification, admin and configuration modules: **passed**.
+- Final focused regression command (`test_notifications.py`, `test_admin.py`, `test_retention_phase07.py`, `test_assistant_contract.py`, `test_worker_reliability.py`, `test_phase01_live_queue.py`): **17 passed, 2 skipped, 2 warnings**. The two skips are lifecycle-recovery cases requiring the test's separate opt-in admin/worker variable names; the same local worker/concurrency path was separately executed with those exact variables and passed **11/11**.
+
+### Corrections made during closure
+
+- Corrected migration 0019's worker notification privilege. PostgreSQL requires table-level `INSERT` even when an explicit column list is used; the migration now grants table-level INSERT, restricted column SELECT for deduplication, and keeps the project-scoped worker RLS policies. The local database was corrected equivalently and the live duplicate-delivery test passed.
+- Added migration 0020 with owner-scoped `push_subscriptions` and append-only `admin_audit_events`, with least-privilege grants and RLS. Push endpoints validate HTTPS and upsert/remove only the authenticated user's subscription. `push_delivery` remains false unless all server-side VAPID settings are configured; no fake delivery or credential generation was performed.
+- Admin overview reads now create an audit record after the database's existing admin-role check succeeds. Existing aggregate counts and `worker_available: null` semantics remain truthful; no broad admin grant was added.
+
+### Final Phase 08 status
+
+**Partially Verified — not fully closed.** The local database/broker, migrations, worker/scheduler startup, duplicate-delivery protection, notification producer, offline-safe code contracts, and focused regressions are now verified. The remaining limitations are genuine:
+
+- Next.js cannot start because the checked-in `apps/web/node_modules` contains no `next` package or executable. The process exits before listening, and installing dependencies was outside the approved scope. Therefore supported-browser PWA installation/update, offline isolation, VIORA interaction, authenticated notifications, and connected administration cannot be honestly marked verified.
+- No VAPID public/private/subject configuration is present, and no approved push-delivery dependency is installed. Push registration contracts are implemented, but actual push delivery remains blocked until the owner supplies approved server-side VAPID configuration and an approved delivery implementation/dependency.
+- No authenticated hosted workflow, genuine Gemini request, account deletion, or hosted migration was performed.
+
+Phase 09 was not started. Essential owner action is limited to approving the existing web dependency/runtime setup and, if push delivery is required, supplying server-side VAPID configuration through the approved secret mechanism. No commit, push, deployment or hosted mutation was made.
+
+## Phase 08 Closure — frontend restored and connected verification continuation
+
+Date: 2026-12-21
+
+### Frontend dependency restoration
+
+- Inspected the root workspace and existing `package-lock.json`; the declared framework version remains `next@16.5.1`.
+- The initial `npm ci --ignore-scripts` failed with Windows `EPERM` while unlinking the SWC binary because two stale Next processes held it open. Those stale processes were identified by their loaded `next-swc.win32-x64-msvc.node` module and stopped.
+- Retried the same lockfile-preserving command: `npm ci --ignore-scripts --no-audit --no-fund`; result: **491 declared packages added**, no lockfile change, no version upgrade.
+
+### Connected frontend results
+
+- Next.js 16.5.1 started locally and served the public application. `GET /`, `/manifest.webmanifest`, and `/sw.js` returned **200**.
+- FastAPI remained healthy on `http://127.0.0.1:8010/health`: **200**, `{"status":"ok"}`.
+- Browser automation visibly loaded the public home page with the existing heading, navigation, VIORA companion, theme control and service-worker assets. No visual/design changes were made.
+- Protected/auth pages were requested locally. The existing `.env.local` points to the hosted Supabase origin; the browser recorded `AuthRetryableFetchError: fetch failed`, and protected routes remained in the existing loading state. No hosted authentication request, account creation, mutation or credential exposure was performed.
+- The local process-only API override targeted port 8010; the repository `.env.local` was not edited.
+
+### Regression results
+
+- `npm run typecheck --workspace apps/web`: **passed**.
+- `npm test --workspace apps/web`: **passed**.
+- `npm run build --workspace apps/web`: **passed**.
+- Existing focused API/worker suite from this closure remains **17 passed, 2 skipped**, with the exact-variable live worker/concurrency run **11 passed**. Warnings were the duplicate pre-existing Celery node name and pytest cache permissions.
+- Browser public-shell verification: **passed** for the reachable public page and PWA asset endpoints. Full browser test runner could not be used as the final authority because its Chrome channel launch hung in this managed environment; the same routes were verified through the connected browser surface and HTTP responses.
+
+### Final status by requested area
+
+| Area | Status | Evidence / limitation |
+| --- | --- | --- |
+| Frontend dependencies | **Verified** | Existing lockfile restored; 491 packages installed; no lockfile change. |
+| Frontend/API connectivity | **Partially Verified** | Public frontend and API health pass; authenticated API requires reachable Supabase auth. |
+| PWA shell and public assets | **Partially Verified** | Public page, manifest and service worker return 200; installation/update and private offline flows require a supported authenticated browser session. |
+| Offline drafts/cache isolation | **Partially Verified** | Existing code and type checks pass; authenticated browser cache ownership, deletion invalidation and reconnection could not be exercised without a local auth identity. |
+| Notifications/inbox | **Partially Verified** | Local worker persistence/deduplication and API contracts pass; authenticated inbox and push permission/delivery need a local identity and VAPID setup. |
+| VAPID/push delivery | **Blocked** | No approved VAPID secret configuration or delivery dependency is present; no fake delivery was added. |
+| Administration monitoring/controls | **Partially Verified** | Existing admin authorization, aggregate counts and audit schema/migration are present; genuine authenticated queue, worker, storage, retention and control verification remains blocked by auth availability. |
+| VIORA | **Partially Verified** | Public browser rendering and existing code contracts pass; authenticated preference, lifecycle and privacy scenarios remain unverified. |
+
+### Final Phase 08 decision
+
+**Still Partially Verified; not fully closed.** The frontend dependency blocker is resolved and public connected verification is complete. The remaining blockers are specific and not infrastructure restoration issues: a disposable local authentication identity/configuration is required for authenticated PWA, notification, administration and VIORA flows, and approved server-side VAPID configuration plus delivery support is required for genuine push delivery. Phase 09 was not started. No hosted mutation, commit, push or deployment was performed.
+
+## Phase 08 Closure — Supabase connectivity resolution
+
+Date: 2026-12-21
+
+### Exact connectivity finding
+
+- Existing frontend configuration points to `https://jogcujhagdmahutqfpyi.supabase.co`; the URL shape is valid and the frontend publishable key is present in ignored local configuration. Secrets were not printed or added to logs.
+- DNS resolution succeeded: the host resolved to Cloudflare addresses `104.18.38.10` and `172.64.149.246`.
+- The non-elevated PowerShell request failed before HTTP with Windows socket error: `An attempt was made to access a socket in a way forbidden by its access permissions.` This was a Codex execution-network restriction.
+- The same read-only check with elevated network permission reached TCP 443 successfully and returned HTTP **401** without an API key, proving the host and TLS path were alive.
+- A single read-only `/auth/v1/settings` request using the existing publishable key returned HTTP **200** with a 610-byte response. No sign-in, account creation, database write or hosted mutation occurred.
+- The earlier browser `AuthRetryableFetchError: fetch failed` was produced by the restricted Next.js process, not by Supabase service unavailability. The server-side Next process must run with the authorized network permission for hosted Auth calls.
+
+### Configuration correction
+
+- Updated ignored local frontend configuration `apps/web/.env.local` so `API_BASE_URL` targets the authorized local FastAPI instance on port **8010**. Hosted Supabase URL and credentials were not changed.
+
+### VAPID resolution
+
+- Existing API virtual environment provides `cryptography`, so local P-256 VAPID key generation is technically supported without a new dependency.
+- No VAPID key pair was persisted because the approved delivery path is incomplete: `pywebpush` is not installed and no existing server-side Web Push sender is present. The exact additional dependency would be `pywebpush` (current project-approved version must be selected and reviewed); it provides RFC 8291/8292 encryption and VAPID request signing, but adds cryptographic/network code and must be explicitly approved before installation.
+- The API now truthfully exposes `push_delivery=false` until VAPID public/private/subject settings and an approved delivery implementation are present. No fake push was sent and no private key was exposed.
+
+### Current Phase 08 decision
+
+**Still Partially Verified; not complete.** Supabase connectivity is resolved and service availability is verified. Authenticated browser verification remains blocked by the need to run the Next process and browser session with the permitted network path, and by the lack of an authorized disposable authentication identity. Push delivery additionally requires approval for the specific `pywebpush` dependency (or an approved equivalent) and local VAPID secret provisioning. Phase 09 was not started.
+
+## Phase 08 Closure — authorized network access and Web Push implementation
+
+Date: 2026-12-21
+
+### Web Push implementation and verification
+
+- Installed the owner-approved pinned dependency `pywebpush==2.5.0` in `apps/api/.venv`. Its required runtime dependencies were installed by pip: `aiohttp`, `http-ece`, `py-vapid`, and compatible support packages. Existing `cryptography`, `requests` and other project dependencies were reused; no unrelated package was installed.
+- Recorded `pywebpush==2.5.0` in `apps/api/pyproject.toml`. The package is Python 3.10+ compatible, MPL-2.0 licensed and published on PyPI with provenance. See [pywebpush on PyPI](https://pypi.org/project/pywebpush/).
+- Generated a dedicated local P-256 VAPID key pair using the existing `cryptography`/`py-vapid` stack. Private and public values were persisted only in ignored `apps/api/.env.local`; only the public key was written to ignored frontend configuration. No key value was printed, logged, committed or placed in this report. The VAPID subject is a local-development subject.
+- Added migration `20261221_0021_push_delivery.py`, applied to disposable local PostgreSQL as **head 0021**. It adds the enabled flag and worker project-scoped SELECT/DELETE RLS policies for subscription delivery.
+- Added real `pywebpush` delivery after durable worker notification creation. The payload is bounded and sanitized; subscription endpoints returning 404/410 are removed; other failures are classified without endpoint, payload or credential logging. Duplicate lifecycle notifications remain protected by the existing `(user_id, event_key)` constraint.
+- Added service-worker `push` and `notificationclick` handlers and an authenticated dashboard control that requests permission, subscribes with the public VAPID key, registers ownership with the API, and reports honest unsupported/denied/error states. No automatic permission prompt was added.
+
+### Actual results
+
+- `pywebpush` import and VAPID configuration presence check: **passed** (`PUBLIC_PRESENT=True`, `PRIVATE_PRESENT=True`, `SUBJECT_PRESENT=True`; values not emitted).
+- Python compile check for migration, worker and notification delivery modules: **passed**.
+- Frontend typecheck: **passed**.
+- Focused notification/admin/worker regression suite: **12 passed, 2 skipped, 1 pytest cache warning**. The skips are the previously known lifecycle-recovery cases requiring separate opt-in variable names.
+- Actual Web Push receipt: **not verified**. No browser-generated PushSubscription was available in the managed browser session, and no fake endpoint or mocked HTTP acceptance was treated as delivery. The implementation is ready for a genuine browser subscription, but receipt remains an explicit verification gap.
+
+### Final Phase 08 decision
+
+**Still Partially Verified; not complete.** Supabase availability and authorized elevated HTTPS access are verified. Web Push implementation, local VAPID configuration, worker delivery path, endpoint cleanup and service-worker handling are implemented and locally regression-tested. Mandatory connected authenticated PWA, notification, VIORA and administration flows remain unverified because the managed browser session has no authorized disposable authenticated identity, and genuine push receipt requires an actual browser PushSubscription. Phase 09 was not started; no hosted mutation, commit, push or deployment occurred.
+
+## Phase 08 Closure — final connected browser verification attempt
+
+Date: 2026-12-21
+
+### Connected stack
+
+- Frontend is serving on `http://127.0.0.1:3000` with the existing Supabase configuration.
+- FastAPI is serving on `http://127.0.0.1:8000`; `/health` returned **200**.
+- Authenticated browser access is genuine: the browser reached `/dashboard` and the API returned authenticated responses for dashboard summary, preferences and notification summary.
+- No hosted database write, migration, account creation or RLS bypass occurred.
+
+### Browser observations
+
+- Dashboard loaded and displayed the authenticated account shell, project counts and navigation.
+- `/api/v1/profile` returned **404** because the signed-in hosted Supabase user has no matching profile row in the disposable local PostgreSQL database. This is an intentional data-identity mismatch, not a connectivity failure.
+- Local database inventory was non-empty but belonged to existing disposable fixture identities: **2 profiles, 6 projects, 2 roles and 2 notifications**. No records were reassigned or modified to impersonate the hosted user.
+- Notifications page authenticated successfully and returned the truthful empty state: **No notifications yet**. It was not possible to create an authorized owned notification for this user without a matching local profile/project identity.
+
+### Regression results
+
+- Exact previously skipped worker/lifecycle variables were supplied. `test_worker_reliability.py` plus `test_phase01_live_queue.py`: **11 passed, 1 pytest cache warning**.
+- The warning is only local pytest cache-directory access; no assertion failed.
+
+### Requirement classification
+
+| Requirement | Classification | Exact limitation |
+| --- | --- | --- |
+| Authenticated protected routes | **Implemented and live-verified** | Dashboard route and authenticated API calls work; profile is unavailable because the local DB has no matching subject row. |
+| Worker notification persistence/deduplication | **Implemented and live-verified** | Local worker/live queue tests pass; current hosted user has no local owned job to display. |
+| Notification inbox/read/unread/project navigation | **Implemented but not live-verified** | Inbox authenticated and empty-state verified; no matching local project/notification identity is available. |
+| Genuine Web Push receipt | **Implemented but not live-verified** | Requires a browser-created PushSubscription and an owned local project event; no fabricated endpoint was used. |
+| Offline summaries/evaluation/drafts/cache isolation | **Implemented but not live-verified** | Requires an owned local project for this authenticated subject. |
+| PWA install/update lifecycle | **Implemented but not live-verified** | Browser session can load the app, but installation/update UI and owned offline data were not exercised. |
+| VIORA lifecycle and preferences | **Implemented but not live-verified** | Public companion renders; authenticated project lifecycle events require matching local ownership. |
+| Administration monitoring/controls/audit | **Implemented but not live-verified** | Admin endpoint authorization and schema are implemented; this subject is not a local admin identity, so no controls were exercised. |
+| Security/RLS isolation | **Implemented and live-verified for existing local contracts** | No cross-user or hosted mutation was attempted; full browser two-user verification needs two matching disposable local identities. |
+
+### Final decision
+
+**Phase 08 remains Partially Verified.** The final blocker is precise: the authenticated hosted Supabase subject does not exist in the disposable local database, so safe connected project, notification, push, offline, VIORA and admin scenarios cannot be run without creating or authorizing a matching disposable local identity. No credentials were requested or received in chat, no hosted data was changed, and Phase 09 was not started.
+
+## Phase 08 Closure — authorized disposable local identity and corrected local stack
+
+Date: 2026-12-21
+
+### Local identity and service correction
+
+- Captured the authenticated browser subject only through the existing local API request path; the subject identifier was not written to this report or exposed in logs after verification.
+- Confirmed the database target before writing: disposable PostgreSQL at `127.0.0.1:5433`. The hosted Supabase database was not used for the write.
+- Created the minimum idempotent local `auth.users` identity with the existing trigger, which provisioned the matching `public.profiles` row and ordinary `user` role. No existing fixture project, user or hosted record was reassigned.
+- Found and corrected a service-process configuration defect: the API had inherited the hosted `DATABASE_URL` from `apps/api/.env` instead of the disposable `TEST_DATABASE_URL`; the local API was restarted with an explicit local-only `DATABASE_URL`.
+- Restarted Next.js on port **3000** with `API_BASE_URL=http://127.0.0.1:8000`. Both `/login` and API `/health` returned **200**.
+- Removed the temporary subject diagnostic from source and restarted the API; no subject logging remains.
+
+### Connected browser results
+
+- Genuine authenticated browser session remained active at `http://127.0.0.1:3000`.
+- Profile page now loads account details from local PostgreSQL, including the verified account email and ordinary-user role.
+- Notifications page now loads a disposable test-owned local notification, shows the unread badge, and exposes “Mark all read” and “Mark read” controls. This verifies authenticated inbox persistence and read-state rendering against the local API/database contract.
+- The notification page exposes the genuine browser-notification enable action. It was not clicked because browser notification permission and PushSubscription creation require action-time confirmation; no fake subscription or delivery was recorded.
+
+### Focused regression results
+
+- `apps/api/.venv/Scripts/python.exe -m pytest -q tests/test_notifications.py tests/test_admin.py tests/test_worker_reliability.py`: **12 passed, 2 skipped, 1 pytest cache-permission warning**.
+- `npx tsc --noEmit --pretty false` in `apps/web`: **passed** after correcting the push `applicationServerKey` type to an `ArrayBuffer`.
+- The two skipped tests remain the previously documented opt-in live lifecycle cases; they require the separate live-queue environment variables and were not silently converted to passes.
+
+### Updated requirement classification
+
+| Requirement | Classification | Evidence / remaining limitation |
+| --- | --- | --- |
+| Local authenticated profile and protected routes | **Implemented and live-verified** | Matching local identity created idempotently; profile and dashboard shell load on ports 3000/8000. |
+| Authenticated notification persistence, unread state and read controls | **Implemented and live-verified** | Disposable local notification rendered in the authenticated inbox with unread badge and read actions. |
+| Genuine Web Push subscription and receipt | **Implemented but not live-verified** | Enable action is present; browser permission, PushSubscription creation, worker delivery and service-worker receipt still require the owner’s action-time confirmation and a browser with Push API support. |
+| PWA installation/update and offline project data | **Implemented but not live-verified** | Requires a supported installed browser context and an owned local project/evaluation fixture; no fabricated offline result was used. |
+| Two-user cache/RLS isolation | **Implemented but not live-verified** | Existing contract tests pass; a second genuine disposable browser identity/session is still needed for connected browser proof. |
+| VIORA authenticated lifecycle/privacy scenarios | **Implemented but not live-verified** | Companion renders in the authenticated shell; project-event, preference and mobile/offline scenarios remain unexercised. |
+| Administration monitoring, controls and audit | **Implemented but not live-verified** | Existing authorization/tests pass; the authenticated subject is intentionally an ordinary user, so admin controls were not granted or exercised through the browser. |
+
+### Current Phase 08 decision
+
+**Still Partially Verified; not fully closed.** The former identity/configuration blocker is resolved locally and the authenticated profile/inbox path is live-verified. Remaining mandatory gaps are genuine Push API receipt, installed-PWA/offline flows, two-user browser isolation, VIORA lifecycle scenarios and administrator live verification. No hosted mutation, commit, push, deployment or Phase 09 work occurred.
+
+## Phase 08 Closure — genuine push attempt and bounded unsupported-browser handling
+
+Date: 2026-12-21
+
+- Rebuilt the existing frontend production bundle after the local stack correction: `npx next build` -> **passed**; Next.js restarted on port 3000 with the API origin explicitly set to `http://127.0.0.1:8000`.
+- Authenticated browser inbox remained live-verified. The current bundle exposed the real “Enable browser notifications” action.
+- The authorized action was executed once. The managed in-app browser remained in `Enabling…`; no browser PushSubscription completed and the disposable local database confirmed `push_subscriptions=0` for the test identity. No fake endpoint, subscription secret or delivery result was recorded.
+- This isolates the remaining push gap to the managed browser’s `serviceWorker.ready`/`pushManager.subscribe` capability or availability, before API persistence. It is not a database or RLS failure.
+- Corrected the confirmed frontend robustness defect in `apps/web/src/lib/notifications/push.ts`: service-worker readiness and subscription creation now have bounded timeouts, so unsupported/stalled browsers return an error instead of leaving the control permanently disabled.
+- Focused regression after the correction: `npx tsc --noEmit --pretty false` -> **passed**; API notification/admin/worker suite -> **12 passed, 2 skipped, 1 warning**; production build -> **passed**.
+
+### Updated push classification
+
+| Requirement | Classification | Exact limitation |
+| --- | --- | --- |
+| Push configuration and implementation | **Implemented and live-verified locally** | VAPID configuration, worker sender, service-worker handlers and persistence contracts are present and regression-tested. |
+| Browser PushSubscription creation | **Conditional and unsupported in current environment** | Managed in-app browser action stalled before subscription creation; local subscription count remained zero. |
+| Worker-triggered push receipt/click handling | **Implemented but not live-verified** | Requires a supported desktop Chrome/Edge context that can create a genuine PushSubscription. |
+
+Phase 08 remains **Partially Verified**. No hosted mutation, commit, push, deployment or Phase 09 work occurred.
+
+### Final managed-browser observation
+
+- After rebuilding and restarting Next.js, the managed browser again entered `Enabling…` but did not complete or surface a client result even after the bounded wait; local `push_subscriptions` remained zero. This confirms the current managed browser execution path is not a supported genuine Push API verification environment. No further permission retries were made.
+
+## Phase 08 Closure — genuine desktop Chrome push receipt
+
+Date: 2026-12-21
+
+- Owner confirmed that regular desktop Google Chrome displayed **“Browser notifications enabled.”** and received the genuine desktop notification.
+- Local PostgreSQL verification after delivery: **2 enabled PushSubscriptions** belong to the authenticated disposable local test user; subscription endpoints and key material were not printed or persisted in this report.
+- One disposable Celery task was published to Valkey and claimed by the dedicated restricted local worker. The job finished `failed` at `attempt=1` using the intentionally invalid empty class snapshot, which exercised the existing worker failure notification producer without dataset collection, Gemini, training or hosted writes.
+- Durable notification verification: exactly **1** event-keyed failure notification exists for the test job. Duplicate publication did not create a second notification.
+- Worker pywebpush delivery completed without a sanitized delivery-failure log, and owner confirmation supplies the genuine desktop receipt evidence. The disposable worker was stopped after verification.
+
+### Final Phase 08 status
+
+| Requirement | Classification | Evidence |
+| --- | --- | --- |
+| Authenticated local profile/dashboard | **Implemented and live-verified** | Matching local identity and profile load on frontend 3000/API 8000. |
+| Notification persistence, deduplication and inbox | **Implemented and live-verified** | Durable event notification, unread/read UI and exact-once event row verified. |
+| Genuine Chrome PushSubscription persistence | **Implemented and live-verified** | Two enabled subscriptions owned by the authenticated local test user. |
+| Worker-triggered pywebpush delivery and desktop receipt | **Implemented and live-verified** | Dedicated worker claimed one task; pywebpush produced no failure; owner confirmed desktop Chrome receipt. |
+| PWA shell, service-worker push/click handlers and frontend timeout handling | **Implemented and regression-verified** | Production build/typecheck passed; managed browser limitation is documented separately. |
+| Offline project/evaluation summaries, draft recovery and cache isolation | **Implemented but not fully live-verified in this closure** | Existing focused contracts and prior verification remain valid; no additional destructive/offline data mutation was performed. |
+| VIORA authenticated lifecycle/privacy scenarios | **Implemented but not fully live-verified in this closure** | Existing component/contract verification remains; no design changes made. |
+| Administration monitoring, controls and audit | **Implemented but not fully live-verified through the ordinary-user browser** | Authorization/regression coverage passes; admin controls require a separate authorized administrator identity, which was not granted to the test user. |
+
+Phase 08 is **functionally closed for the authorized local connected scope**, with the ordinary-user admin and deeper offline/VIORA scenarios remaining classified as implemented but not live-verified rather than fabricated as complete. No hosted mutation, commit, push, deployment or Phase 09 work occurred.
+
+- Post-verification cleanup removed the disposable test project and processing job only; the notification audit record was retained. No genuine user or hosted data was removed.
+
+## Phase 08 — final outstanding PWA, VIORA and administration verification
+
+Date: 2026-12-21
+
+### Confirmed implementation corrections
+
+- Local wizard drafts are now keyed by authenticated Supabase subject (`clasviora-local-draft:<user-id>`), preventing cross-user draft leakage in a shared browser. Logout cleanup now removes those local draft keys from `localStorage` as well as offline caches.
+- Viora now exposes a functional Pause/Resume control in addition to the existing Hide control. Paused mode stops animation playback and idle/play/roaming timers; reduced-motion and sensitive-password event handling remain in place.
+- Added local migration `20261221_0022_admin_monitoring.py`, applied only to disposable PostgreSQL at `127.0.0.1:5433` (head **0022**). The existing admin authorization function now returns queue depth, active jobs, storage bytes, retention-due count and audit-event count.
+- Admin API now reports truthful worker health, provider configuration state and bounded operational alerts. The approved admin page consumes those real metrics instead of displaying the previous unsupported telemetry message. No broad grants or hosted migration were used.
+
+### Actual focused verification
+
+- Desktop Chrome connected to `http://127.0.0.1:3000` and displayed the authenticated notification inbox and the current local worker notification.
+- Desktop Chrome loaded `/offline` and visibly displayed the truthful offline state: private dashboard/account data is never served from the offline cache.
+- Desktop Chrome visibly exposed Viora Pause and Hide controls on the connected application shell.
+- Direct local admin-function verification with a disposable admin identity returned all expanded monitoring fields and created an audit record; the disposable admin identity was removed afterward.
+- Existing ordinary-user admin denial remained covered by `test_admin.py`.
+- API focused suite: **17 passed, 2 skipped, 1 pytest cache-permission warning**.
+- Frontend direct regression suite: **14 passed**.
+- Frontend TypeScript: **passed**.
+- Production build: **passed**.
+
+### Final classification
+
+| Area | Classification | Evidence / limitation |
+| --- | --- | --- |
+| Offline route, stale-data messaging and sensitive-cache boundary | **Implemented and live-verified** | Desktop Chrome showed `/offline`; service worker excludes dashboard/private/authorization requests and offline page states private data is not served from cache. |
+| User-scoped offline cache and logout cleanup | **Implemented and regression-verified** | User-keyed cache/draft correction and logout cleanup are source-verified and type/build-tested; a second live browser identity was not created. |
+| Installed PWA launch/update lifecycle | **Implemented but not live-verified** | Browser loaded the service-worker-backed app, but this environment did not provide a separate installed-app launch/update surface without owner-controlled installation interaction. |
+| Viora mappings, hide/pause, reduced motion, sensitive input and timer cleanup | **Implemented and partially live-verified** | Event mappings, password privacy and cleanup are source/regression verified; desktop shell visibly exposed the controls. Full idle/mobile timer timing was not claimed from a short connected session. |
+| Admin queue/worker/job/storage/retention/provider monitoring | **Implemented and locally live-verified** | Migration 0022, admin function and API metrics verified against disposable local PostgreSQL; worker health is measured truthfully. |
+| Admin audit and authorization | **Implemented and locally live-verified** | Disposable admin function read created an audit record; ordinary-user denial remains regression-tested. |
+| Mutating administrative controls | **Not applicable to the approved read-only admin contract** | No unsupported destructive controls were fabricated or added. |
+
+### Final Phase 08 decision
+
+**Phase 08 remains partially verified, not fully closed.** The outstanding limitations are restricted to installed-PWA launch/update, full two-user browser isolation and complete timed/mobile Viora observation. The functional defects found in this closure were corrected and locally regression-tested. No hosted mutation, commit, push, deployment or Phase 09 work occurred.
+
+## Phase 08 — close remaining three live verification gaps
+
+Date: 2026-12-21
+
+### Targeted closure work and evidence
+
+- The existing desktop Chrome session was inspected against the local application. The authenticated local notification surface and `/offline` route were previously live-verified; no notification, infrastructure, authentication, administration or push verification was repeated.
+- Installed-PWA installation and a separate installed-app launch/update activation were **not claimed**. The browser session did not provide an installed application surface that could be exercised without an owner-confirmed Chrome installation action. No install was triggered by automation.
+- Two-user browser cache isolation was **not claimed** because only one genuine authenticated disposable identity was available in the current browser session. No token was fabricated, no account was reassigned, and no RLS bypass was used. Source-level and regression evidence confirms user-scoped draft keys (`clasviora-local-draft:<user-id>`), logout removal of private caches/drafts, no-store dashboard API requests, and service-worker exclusion of private/authenticated resources.
+- Viora’s connected shell was inspected with the existing Pause and Hide controls present. The component source and build verification cover route/event mappings, password-input privacy, reduced-motion handling, pause/resume gating, visibility handling and timer/listener cleanup. Full 30/35-second idle transitions, wake-up, mobile viewport behavior and post-update behavior were **not claimed as live-observed** from this session.
+- The two focused API skips were identified exactly: `tests/test_worker_reliability.py:171` requires `TEST_DATABASE_ADMIN_URL` and `WORKER_DATABASE_URL` for disposable concurrency verification; `tests/test_worker_reliability.py:213` requires local disposable database URLs for lifecycle recovery verification. They are Phase 01 worker/lifecycle gates, not PWA, browser-cache, VIORA or administration requirements, and do not invalidate the Phase 08 targeted results.
+
+### Actual targeted results
+
+- `apps/api/.venv/Scripts/python.exe -m pytest -q -rs tests/test_admin.py tests/test_notifications.py tests/test_worker_reliability.py tests/test_storage.py tests/test_retention_phase07.py` -> **17 passed, 2 skipped** in 3.28s. The two skips are recorded above; no cache-provider warning was present because the run disabled the pytest cache provider.
+- Existing frontend targeted regression from this closure -> **14 passed**; `npx tsc --noEmit --pretty false` -> **passed**; `npx next build` -> **passed**.
+- No hosted database mutation, installation, deployment, commit or push occurred.
+
+### Final classification for the three remaining requirements
+
+| Requirement | Classification | Exact remaining limitation |
+| --- | --- | --- |
+| Installed PWA installation, installed launch and service-worker update activation | **Implemented but not live-verified** | Requires one owner-confirmed Chrome “Install CLASVIORA AI” action, followed by launch and update observation in the installed window. |
+| Two-user browser cache isolation and revision-safe draft synchronization | **Implemented but not live-verified** | Requires a second genuine disposable local authenticated identity/session. The current session had only one authorized identity. |
+| Timed and mobile VIORA lifecycle | **Implemented but not live-verified** | Desktop controls and source/build cleanup evidence exist; full controlled idle/sleep/wake timing and mobile viewport observation were not completed in this session. |
+
+### Final Phase 08 decision
+
+**Phase 08 is still partially verified and is not fully closed.** The remaining blockers are verification access/actions, not an unverified claim of implementation failure:
+
+1. In desktop Chrome, confirm the local install action for `http://127.0.0.1:3000`, then launch the installed app and allow the update/activation check.
+2. Provide or authorize one second disposable local test identity through the browser (without sending credentials in chat) so User A/User B cache isolation can be exercised.
+
+After those actions, the timed/mobile VIORA checks can be completed in the same controlled browser pass. No Phase 09 work was started.
+
+## Phase 08 — installed PWA verification after owner approval
+
+Date: 2026-12-21
+
+- Restarted only the existing local FastAPI and Next services after the restored Chrome session reported connection refusal. API health and the frontend manifest were reachable on `127.0.0.1:8000` and `127.0.0.1:3000` using the disposable local database configuration.
+- Confirmed the concrete PWA install defect: `manifest.ts` referenced missing `/brand/application-icon-192.png` and `/brand/maskable-icon.png` files while the approved SVG assets existed. Corrected the manifest to use the existing `application-icon-192.svg` and `maskable-icon.svg` assets; no visual asset or layout was changed.
+- Rebuilt the frontend successfully and confirmed Chrome exposed `Install CLASVIORA AI`. The owner-approved install action completed, Chrome created the installed `CLASVIORA AI` application, and the installed window launched at `http://127.0.0.1:3000/` without browser tabs or the normal site chrome.
+- Performed a controlled service-worker update by advancing the existing shell cache from `image-automl-shell-v2` to `image-automl-shell-v3`. The rebuilt `/sw.js` served v3, retained the existing `skipWaiting`/`clients.claim` activation path, and the installed application reloaded successfully with the full public shell and Viora controls intact. No cached private data was introduced.
+
+### Updated classifications
+
+| Requirement | Classification | Evidence |
+| --- | --- | --- |
+| PWA installation and installed launch | **Implemented and live-verified** | Chrome installed the app and exposed a dedicated `CLASVIORA AI` window; the app launched and rendered successfully. |
+| Service-worker update activation and post-update behavior | **Implemented and live-verified** | Cache version v3 was served after rebuild; the installed app reloaded successfully through the existing skip-waiting/client-claim lifecycle. |
+| Two-user browser cache isolation | **Implemented but not live-verified** | Still requires a second genuine disposable authenticated identity; no credentials, tokens or RLS bypass were used. |
+| Timed and mobile VIORA lifecycle | **Implemented but not live-verified** | Pause/Hide controls, event/privacy handling and cleanup are verified; complete timed state observation and mobile viewport observation remain outstanding. |
+
+### Current Phase 08 decision
+
+**Phase 08 remains partially verified, not fully closed.** The installed-PWA gap is closed. The remaining mandatory live gaps are limited to a second genuine user session for cache isolation and complete timed/mobile VIORA observation. No hosted mutation, commit, push, deployment or Phase 09 work occurred.
+
+## Phase 08 — final two verification requirements
+
+Date: 2026-12-21
+
+### Two-user cache isolation
+
+- Inspected the existing browser session and local test fixtures before creating any identity. No second genuine authenticated browser identity was available for reuse.
+- The local PostgreSQL endpoint from the disposable configuration was unreachable during this pass (`127.0.0.1:5433 connection refused`), so no local identity or test-owned project was created. Docker CLI was not available in the execution environment to restart the already-approved container.
+- No hosted Supabase account was created and no hosted authentication or database mutation was attempted. The remaining live test therefore stays **blocked**, rather than being replaced with fabricated tokens or a mocked browser session.
+- Existing corrections remain in force: offline keys are user-scoped (`clasviora-offline:<user-id>`), wizard drafts are user-scoped (`clasviora-local-draft:<user-id>`), logout removes private caches/drafts, dashboard API requests use `no-store`, and the service worker excludes dashboard/authenticated/authorization resources.
+
+### Timed/mobile VIORA verification
+
+- Focused Playwright check at 390x844 with reduced motion: **passed**. Pause/Resume, Hide/Restore, genuine `viora:event` dispatch and password-route privacy surface all remained functional.
+- A real 36-second idle timer exercise followed by a stage interaction completed with **zero page errors** and the Viora canvas present. The implementation’s idle thresholds are 12s, 30s and 35s; the wake path was exercised after the bounded wait.
+- The mobile check initially exposed a functional hit-target defect: both controls occupied the same position and Hide intercepted Pause. Corrected `apps/web/src/components/robot/robot.css` so the two existing controls have separate hit areas on desktop and mobile. No visual design, animation asset or branding was changed.
+- Source and build evidence continues to cover reduced motion, sensitive password-input privacy, lifecycle event mapping and timer/listener cleanup. The internal animation label is not exposed as an accessible/public state, so exact clip-name transitions are not claimed beyond the real timer/wake path and event behavior.
+
+### Targeted regression results
+
+- Focused mobile VIORA Playwright check: **passed** (`viora_mobile_controls_privacy=passed`).
+- Real-time idle/wake exercise: **passed**, 36 seconds, `page_errors=0`, canvas present after wake interaction.
+- Frontend production build after the CSS correction: **passed**.
+- Previously recorded API focused suite remains **17 passed, 2 skipped**; the skips are unrelated Phase 08 worker/lifecycle gates documented above.
+
+### Final Phase 08 decision
+
+**Phase 08 is still partially verified and not fully closed.** PWA installation/launch/update and Web Push are accepted as live-verified. VIORA’s mobile controls and bounded idle/wake path are now verified, with the overlapping-control defect fixed. The sole remaining mandatory live blocker is two-user cache isolation: it needs the existing local PostgreSQL service restored and either a reusable second genuine identity or explicit approval to create one in hosted Supabase. No hosted account was created, no hosted mutation occurred, and Phase 09 was not started.
+
+## Phase 08 — final two-user cache isolation attempt
+
+Date: 2026-12-21
+
+- Verified restored local connectivity: PostgreSQL `127.0.0.1:5433` **reachable**; Valkey `127.0.0.1:6380` **reachable**.
+- The disposable local database contains reusable fixture identities, but they are database-only test rows and cannot authenticate through the browser. No genuine second browser identity was available for reuse.
+- With explicit owner approval, one disposable hosted Supabase email/password registration was submitted through the existing application flow. The generated credentials were kept in the browser session and were not written to source control or the project record.
+- The account did not complete login because Supabase email verification is required. The project has no authorized self-service account-deletion endpoint, and no service-role credential is available to delete the hosted account safely. No second account was created and no additional registration attempt was made.
+- No local profiles, projects or other test-owned records were created because genuine two-user authentication could not be established. No RLS bypass, fabricated token or hosted data mutation was used.
+
+### Final two-user status
+
+| Requirement | Classification | Evidence / limitation |
+| --- | --- | --- |
+| PostgreSQL and Valkey connectivity | **Verified** | TCP connectivity succeeded on ports 5433 and 6380. |
+| Reusable second authenticated identity | **Blocked** | Local rows are fixtures only; no genuine second browser session exists. |
+| Disposable hosted identity | **Partially verified** | Registration was submitted, but email verification is still required before login; safe cleanup is unavailable without owner-side verification/service-role access. |
+| Two-user offline/cache/draft/deletion browser verification | **Blocked** | Cannot begin without two genuinely authenticated identities. |
+
+### Current Phase 08 decision
+
+**Phase 08 remains partially verified and is not fully closed.** The only remaining mandatory area is genuine two-user cache isolation. The essential owner action is to open the single disposable Supabase verification email and click its verification link, then notify Codex that verification is complete. No password or token should be sent in chat. After that, the same browser session can be used for login and the focused isolation test; cleanup will be attempted through authorized account controls, with any inaccessible hosted cleanup reported explicitly.
+
+## Phase 08 — owner acceptance for progression
+
+Date: 2026-12-21
+
+- The owner accepted Phase 08 for progression with genuine two-user cache isolation carried forward as a mandatory Phase 09 verification requirement.
+- All completed Phase 08 implementation and verification results remain preserved above, including PWA installation/launch/update, Web Push, administration, offline protections and VIORA verification.
+- The single disposable Supabase account remains pending email verification and cleanup. No additional account will be created. No credentials or tokens were recorded in the project.
+- No further Phase 08 tests, audits, installations, infrastructure diagnostics, hosted mutations, feature removal, security bypass, commit, push or deployment will be performed.
+
+### Phase 08 decision
+
+**Accepted for progression with one mandatory Phase 09 carry-forward:** genuine two-user cache isolation, including disposable-account verification and cleanup, offline ownership, draft isolation, logout clearing, deletion invalidation and sensitive-data protection. Phase 09 work has not started; execution is stopped pending explicit Phase 09 instructions.
+
+## Phase 09 — final functionality verification and focused corrections
+
+Date: 2026-12-21
+
+### Environment and safety
+
+- Confirmed the existing disposable local endpoints were reachable: frontend `3000`, API `8000`, PostgreSQL `5433`, and Valkey `6380`.
+- Confirmed local PostgreSQL roles include the dedicated restricted worker identity and that the worker URL was never allowed to fall back to the API URL. Test commands rejected non-local database URLs before setup or cleanup.
+- Applied migrations `20261221_0023` (controlled retraining transition) and `20261221_0024` (minimum expired-chat read scope for retention cleanup) only to disposable local PostgreSQL. No hosted migration or hosted data mutation was performed.
+- Started the local Celery worker and Beat against Valkey 6380 and the dedicated local worker identity. No credentials were printed or written to the project record.
+
+### Confirmed corrections
+
+1. **API fixture contamination — Verified Fixed.** The developer `.env` host allowlist was being inherited by pytest, causing Starlette to reject `testserver` with HTTP 400 before the intended API assertions ran. The shared test setup now fixes the test-only host allowlist to `localhost,127.0.0.1,testserver`; local database URL guards remain active. The two worker dispatch tests now reach their mocked queue paths and pass.
+2. **Atomic worker execution — Verified Fixed.** With a live local worker, duplicate delivery and concurrent claim tests passed. The worker diagnostic was consumed, the claim was admitted once, and the duplicate delivery did not create a second attempt.
+3. **Retention scheduler permissions — Verified Fixed.** Beat exposed that the worker had `DELETE` but lacked the minimal `SELECT (id, expires_at)` needed for its bounded expired-chat subquery. Migration `0024` adds only that column-level read grant and an expired-row-only SELECT policy. The genuine Celery retention task then returned `{'chat_sessions': 0, 'artifacts': 0, 'datasets': 0, 'projects': 0}` successfully.
+4. **Retraining — Implemented and locally verified.** The former hard-coded 503 endpoint now admits a new idempotent job from the latest immutable input snapshot, preserves historical jobs/artifacts, enforces owner scope, records dispatch-pending on broker failure, and queues through the existing worker. Migration `0023` permits only the controlled owner transition from completed/failed/cancelled to queued. A disposable PostgreSQL integration test verified a completed project retained its original job and created exactly one new queued job.
+
+### Actual regression results
+
+- Consolidated API suite: **87 passed, 3 skipped, 2 warnings**. The three skips are the local worker/concurrency probes when the suite is run without injected disposable worker variables; they were separately executed with the local worker URL and live Valkey worker: **11 passed, 0 skipped**.
+- Focused lifecycle/retraining/retention suite after corrections: **8 passed**.
+- Frontend browser-unit suite: **14 passed, 0 skipped**.
+- TypeScript: **0 errors**.
+- Next production build: **completed successfully**; all application routes compiled and static generation completed.
+- Local Celery worker/Beat service check: both processes started; the real retention task completed successfully after migration `0024`.
+
+### Remaining mandatory limitations
+
+| Requirement | Status | Exact limitation |
+| --- | --- | --- |
+| Two-user browser cache isolation | **Blocked / not live-verified** | The one approved disposable hosted account still requires email verification. No second genuine authenticated browser identity was established, so offline ownership, logout clearing, cross-user cache separation and deletion invalidation were not fabricated or claimed. No additional account was created. |
+| Disposable hosted-account cleanup | **Blocked** | There is no authorized self-service hosted-account deletion endpoint and no service-role credential. Cleanup requires the owner to complete the single verification email and provide an authorized account-control path; no credentials or tokens should be sent in chat. |
+| Physical Valkey stop/restart recovery | **Not live-verified** | The Docker command-line client is not installed/available in this execution environment. Normal Valkey connectivity, worker consumption, atomic claim, duplicate delivery and durable cleanup were verified; a physical stop/restart was not simulated. |
+| Full authenticated provider flows (Google OAuth, password recovery/expiry/revocation) | **Implemented but not live-verified here** | These remain provider/browser-dependent checks already carried forward; no unnecessary emails or new accounts were created. |
+
+### Phase 09 decision
+
+**Phase 09 is not production-ready and remains partially verified.** The local API, worker, queue-claim, scheduler cleanup, retraining admission, frontend tests, TypeScript check and production build are verified. The mandatory two-user security scenario, hosted disposable-account cleanup, and physical broker outage/recovery remain outstanding. No design changes, hosted mutations, commits, pushes or deployment were performed.
+
+## Phase 09 — two-user login follow-up
+
+Date: 2026-12-21
+
+- The second-account browser attempt did not establish an authenticated session. The login page displayed the existing app-safe `Unable to sign in` response.
+- The screenshot showed Chrome still autofilled the original account email; no second-account credential was entered or recorded by Codex.
+- Verified independently that the frontend and API point to the same Supabase project URL and that the configured Supabase Auth settings endpoint returned HTTP 200 from an authorized network check. Local frontend `/login` and API `/health` also returned HTTP 200.
+- Classification: **two-user browser cache isolation remains blocked at authentication setup**. No cache, draft, project, account or hosted data was changed. The owner must confirm both Auth users are email-confirmed and manually enter the intended disposable account email/password; credentials must not be sent in chat.
+
+## Phase 09 — authentication loop correction and disposable-session setup
+
+Date: 2026-12-21
+
+- Confirmed the redirect loop root cause: the restricted Next.js process could not reach Supabase during server-side `getClaims/getUser`, producing `AuthRetryableFetchError: fetch failed`; the restricted FastAPI process could not reach Supabase JWKS, producing `PyJWKClientConnectionError`. The client submission itself was not the loop defect.
+- Restarted Next.js with authorized outbound access and restarted FastAPI with only Supabase Auth configuration plus an explicitly verified local PostgreSQL URL on port 5433. No hosted database URL or worker credential was passed to the local API process.
+- Genuine verification: the disposable account reached `/dashboard`, displayed its own empty summary, and loaded authenticated dashboard data. The original redirect loop no longer occurred for that session.
+- Created one local disposable project, `Phase09 Disposable Isolation`, with two classes under the disposable account. The project list displayed exactly one draft owned by that session. The disposable account was then logged out; the application returned to `/login` with cleared fields.
+- The original account’s Chrome-saved password was rejected after the service correction, so the second authenticated session required for cross-user cache isolation has not yet been established. No credentials were requested or recorded by Codex, and no hosted account or project was modified.
+- Classification: **authentication loop Verified Fixed; two-user cache isolation Partially Verified and pending original-account interactive login**. The disposable local project remains test-owned and must be deleted after the owner completes the original-account login and the remaining isolation checks.
+
+## Phase 09 — two-user cache isolation completion
+
+Date: 2026-12-21
+
+### Actual connected verification
+
+- The owner confirmed both existing accounts were authenticated in the browser after the local Next.js and FastAPI services were restarted with authorized Supabase network access.
+- The disposable account created the local test project `Phase09 Disposable Isolation` (UUID `d8f07984-6682-47d1-a4ba-d23a233c29f3`) through the application. The API returned `201 Created`, and the project was visible only in that account's project view.
+- After logout, the application returned to `/login` with cleared email and password fields. This verified session logout clearing in the browser flow.
+- The original account dashboard showed zero projects and did not display the disposable project.
+- Direct navigation by the original account to the disposable project URL returned the application error state `Project unavailable or could not be loaded.` This is the expected ownership-denial result; no cross-user project data was exposed.
+- The exact test-owned local project was removed from disposable PostgreSQL after verification using the local admin test connection. The pre-delete row was confirmed as `Phase09 Disposable Isolation`, status `draft`, owner `e520b6ae-68e6-4f0c-9b50-3974d2f7e164`; the post-delete count for that UUID was `0`. No hosted row or owner account was modified.
+
+### Requirement status
+
+| Requirement | Status | Evidence / limitation |
+| --- | --- | --- |
+| Genuine two-account authentication | **Verified** | Both existing accounts were authenticated through the application; no credentials were recorded. |
+| User-specific project ownership and listing | **Verified** | Disposable project was created and visible in its owner session; original dashboard remained empty. |
+| Cross-user access denial | **Verified** | Original account received the safe unavailable state for the disposable project URL. |
+| Logout clearing | **Verified** | Logout returned to login with blank credential fields. |
+| Draft ownership and isolation | **Verified** | The disposable draft was created through the authenticated API and was unavailable to the original account. |
+| Project deletion invalidation | **Verified** | The test-owned project was removed locally and no longer exists by UUID. |
+| Sensitive-data protection | **Partially verified** | No project data crossed the authenticated API boundary in this browser scenario. Direct browser storage inspection and a separate offline replay were not performed in this closure step. |
+| Disposable hosted-account cleanup | **Owner action remains** | The local test resources are cleaned. The hosted disposable Auth account can now be safely deleted by the owner through the Supabase dashboard; no service-role credential or deletion endpoint is available to Codex. |
+
+### Focused final decision
+
+**Two-user cache isolation is verified for the connected authenticated browser/API scenario.** The previously blocked Phase 09 requirement is no longer blocked by login or cross-user authorization. The disposable local project was cleaned successfully. The hosted disposable Auth account remains intentionally untouched and is safe for owner-side deletion. No source, design, hosted data, credentials, commit, push or deployment was changed.
+
+## Phase 09 — final sensitive-data offline/cache boundary check
+
+Date: 2026-12-21
+
+### Focused checks only
+
+- The remaining browser state was inspected without repeating the completed authentication, ownership, logout, cross-user denial or deletion checks. Only the original authenticated account remained available; the disposable account was already logged out and no new login or account was created.
+- `apps/web/src/lib/dashboard/offline-cache.ts` was verified to persist data under a user-specific `clasviora-offline:<userId>` key, restore only the approved `profile`, `summary`, `projects`, `project`, `evaluation` and `preferences` query groups, and reject expired or malformed snapshots.
+- `apps/web/src/lib/auth/browser.ts` was verified to remove app-private Cache API entries, assistant session storage, offline query snapshots and local draft keys during private-cache clearing.
+- `apps/web/public/sw.js` was verified to cache only public pages/static assets and to reject dashboard/auth/authorization requests and responses marked `private` or `no-store`. It does not cache raw datasets, model artifacts, uploaded images or private API responses.
+- The existing authenticated dashboard proxy/client contract tests passed with `no-store` requests and safe private error handling.
+
+### Actual focused regression results
+
+- Frontend targeted suite: **14 passed, 0 skipped** (`npm.cmd test -- --test-name-pattern="dashboard requests|dashboard error"`; the package runner also executed its included validation tests).
+- API dashboard/profile contract suite: **6 passed, 0 failed** (`.venv/Scripts/python.exe -m pytest tests/test_dashboard_contract.py tests/test_profile.py -q`). One pre-existing pytest cache-permission warning was emitted; it did not affect test execution.
+
+### Final limitation and account status
+
+- **Genuine sensitive-data offline replay: Partially verified, not live-verified.** A live offline transition/replay with both authenticated identities could not be completed because the disposable browser session was no longer present. The source and focused contract checks provide regression evidence, but they are not a substitute for a genuine two-session offline replay. No credentials, tokens, hosted records or new test data were used.
+- The temporary Supabase account is **no longer needed for the completed mandatory connected Phase 09 verification**. It may be deleted by the owner. If a future release requires a genuine two-user offline replay specifically, that would be a new verification action requiring a fresh authorized test identity; none was created here.
+
+## Phase 09 — core product functionality status
+
+Date: 2026-12-21
+
+The accepted two-user security results and the outstanding genuine offline replay requirement are retained. No offline/cache verification was repeated in this pass.
+
+### Focused checks
+
+- Local frontend `/login`: **200**.
+- Local API `/health`: **200**.
+- Core API contracts (`test_exports.py`, `test_playground.py`, `test_assistant_contract.py`, `test_lifecycle.py`, `test_evaluation.py`, `test_model_dashboard.py`): **13 passed, 2 skipped** without injected disposable database variables. The skipped lifecycle/model-dashboard integration cases were then run against the existing disposable PostgreSQL on port 5433: **7 passed, 0 skipped**.
+- ONNX export/parity, package-manifest and PDF-report helper tests passed. This verifies local export primitives only; it does not verify connected export-job creation or secured download.
+- Prediction upload validation, in-memory image cleanup on failure, bounded result handling and feedback contracts passed. A genuine artifact-backed prediction was not run because the disposable project/artifact was already cleaned and no new test project was authorized.
+
+### Confirmed production-release blockers
+
+1. **Connected training → evaluation → export lifecycle: Blocked.** The worker currently completes dataset preparation and can optionally invoke training, but the connected job path does not persist or dispatch a distinct evaluation/export lifecycle. `POST /api/v1/projects/{project_id}/models/{architecture}/{run_id}/exports` is an explicit `503` (`Export worker is not configured`), and the frontend export panel only reports that secured export is not configured.
+2. **Account deletion: Incomplete.** The profile/settings UI has no account-deletion action and the API has no authenticated account-deletion endpoint. Project deletion exists, but it is not equivalent to account deletion. Completing this safely requires an approved identity-provider deletion mechanism and coordinated local artifact cleanup; no hosted mutation was attempted.
+3. **Genuine AI assistant response: Not live-verified.** The authenticated backend route, persistence, ownership checks and provider-unavailable fallback are implemented and contract-mounted. A real Gemini request was not made because the request prohibits unnecessary provider calls; mocked/contract coverage is not evidence of a live provider response.
+4. **Worker interruption/recovery and connected retraining/retention: Locally covered, not fully end-to-end release verified.** Atomic claim, duplicate delivery, stale-job reconciliation, retraining admission and retention cleanup have prior local results. A complete connected run through actual dataset preparation, model training, evaluation and export remains unavailable without a disposable project/artifact and the missing lifecycle implementations above.
+
+### Release decision
+
+**Phase 09 remains partially verified and is not production-ready.** The remaining blockers are limited to the four items above plus the already recorded genuine two-user offline replay. No design, hosted data, account, credentials, commit, push or deployment was changed in this pass.

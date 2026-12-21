@@ -25,7 +25,8 @@ def read_model_dashboard(settings: Settings, user_id: UUID, *, project_id: UUID,
                    weighted_precision, weighted_recall, weighted_f1,
                    latency_ms_median, end_to_end_latency_ms, duration_seconds,
                    total_params, trainable_params, artifact_size_bytes, score,
-                   benchmark_context
+                   benchmark_context, class_map, preprocess, config, versions,
+                   artifact_available, artifact_checksum
             FROM public.evaluation_benchmarks
             WHERE run_id = :run_id AND architecture = :architecture
         """), {"run_id": run_id, "architecture": architecture}).mappings().one_or_none()

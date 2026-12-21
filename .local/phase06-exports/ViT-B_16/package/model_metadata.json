@@ -1,0 +1,22 @@
+{
+  "architecture": "ViT-B/16",
+  "artifact_sha256": "2298dd4b7f825c3f1538d30e41ffb8542fb0768c475f262446e2b10fd96e3ea4",
+  "class_count": 2,
+  "framework": "PyTorch/ONNX",
+  "onnx": {
+    "class_mapping": {
+      "cat": 0,
+      "dog": 1
+    },
+    "format": "onnx",
+    "opset": 18,
+    "preprocessing": {
+      "input_size": [
+        224,
+        224
+      ]
+    },
+    "sha256": "c948efdebdabd0c4028d9e43e5f051e9f4011dd1076f95314846141124f1a670",
+    "size_bytes": 343437472
+  }
+}

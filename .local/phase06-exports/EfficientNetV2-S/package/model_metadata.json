@@ -1,0 +1,22 @@
+{
+  "architecture": "EfficientNetV2-S",
+  "artifact_sha256": "0389df46774bed74f8dcb2f30de77c2453000899ce4f5f0aa10dfd705afa9c57",
+  "class_count": 2,
+  "framework": "PyTorch/ONNX",
+  "onnx": {
+    "class_mapping": {
+      "cat": 0,
+      "dog": 1
+    },
+    "format": "onnx",
+    "opset": 18,
+    "preprocessing": {
+      "input_size": [
+        224,
+        224
+      ]
+    },
+    "sha256": "903569322392d4e95fe042e250974f950f6342f67efe5fbbd96e61ee1e56de8c",
+    "size_bytes": 80568156
+  }
+}

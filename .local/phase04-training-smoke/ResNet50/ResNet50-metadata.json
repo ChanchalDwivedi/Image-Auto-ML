@@ -1,0 +1,56 @@
+{
+  "architecture": "ResNet50",
+  "artifact_path": "D:\\Hackathon\\Image Auto ML\\.local\\phase04-training-smoke\\ResNet50\\ResNet50-best.pt",
+  "artifact_sha256": "d9abbc49806a519f3dd2a70b81bea54176eb4332b35b1a2a14294944d0687ab6",
+  "artifact_size_bytes": 94363505,
+  "best_epoch": 1,
+  "class_map": {
+    "cat": 0,
+    "dog": 1
+  },
+  "config": {
+    "batch_size": 8,
+    "device": "cpu",
+    "freeze_backbone_epochs": 1,
+    "learning_rate": 0.0003,
+    "max_epochs": 1,
+    "num_workers": 0,
+    "patience": 1,
+    "seed": 42
+  },
+  "duration_seconds": 7.645,
+  "history": [
+    {
+      "epoch": 1.0,
+      "train_accuracy": 0.5625,
+      "train_loss": 0.6782895028591156,
+      "validation_accuracy": 0.5,
+      "validation_loss": 0.724155068397522
+    }
+  ],
+  "parameter_count": 23512130,
+  "preprocess": {
+    "display_name": "ResNet50",
+    "id": "ResNet50",
+    "input_size": [
+      224,
+      224
+    ],
+    "normalization_mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "normalization_std": [
+      0.229,
+      0.224,
+      0.225
+    ],
+    "torchvision_builder": "resnet50",
+    "weight_license": "BSD-3-Clause",
+    "weight_version": "torchvision-default",
+    "weights_enum": "ResNet50_Weights.DEFAULT"
+  },
+  "test_accuracy": 1.0,
+  "trainable_parameter_count": 4098
+}

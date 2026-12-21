@@ -1,0 +1,56 @@
+{
+  "architecture": "EfficientNetV2-S",
+  "artifact_path": "D:\\Hackathon\\Image Auto ML\\.local\\phase04-training-smoke\\remaining\\EfficientNetV2-S\\EfficientNetV2-S-best.pt",
+  "artifact_sha256": "ae318808d2a039b3639faf13701622837634f917cb8a9221d879b9359dd0d9c3",
+  "artifact_size_bytes": 81597631,
+  "best_epoch": 1,
+  "class_map": {
+    "cat": 0,
+    "dog": 1
+  },
+  "config": {
+    "batch_size": 8,
+    "device": "cpu",
+    "freeze_backbone_epochs": 1,
+    "learning_rate": 0.0003,
+    "max_epochs": 1,
+    "num_workers": 0,
+    "patience": 1,
+    "seed": 42
+  },
+  "duration_seconds": 5.855,
+  "history": [
+    {
+      "epoch": 1.0,
+      "train_accuracy": 0.4375,
+      "train_loss": 0.7000269293785095,
+      "validation_accuracy": 0.5,
+      "validation_loss": 0.74739670753479
+    }
+  ],
+  "parameter_count": 20180050,
+  "preprocess": {
+    "display_name": "EfficientNetV2-S",
+    "id": "EfficientNetV2-S",
+    "input_size": [
+      224,
+      224
+    ],
+    "normalization_mean": [
+      0.485,
+      0.456,
+      0.406
+    ],
+    "normalization_std": [
+      0.229,
+      0.224,
+      0.225
+    ],
+    "torchvision_builder": "efficientnet_v2_s",
+    "weight_license": "Apache-2.0",
+    "weight_version": "torchvision-default",
+    "weights_enum": "EfficientNet_V2_S_Weights.DEFAULT"
+  },
+  "test_accuracy": 0.0,
+  "trainable_parameter_count": 2562
+}

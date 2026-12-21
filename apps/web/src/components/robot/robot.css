@@ -3,5 +3,6 @@
 .viora-stage canvas{width:100%!important;height:100%!important;pointer-events:auto!important}
 .viora-dismiss{position:absolute;top:8%;right:20%;z-index:2;width:1.35rem;height:1.35rem;padding:0;border:1px solid rgb(217 214 241 / 90%);border-radius:50%;background:rgb(255 255 255 / 94%);box-shadow:0 3px 12px rgb(42 37 85 / 16%);color:#20233a;font:600 1rem/1 sans-serif;pointer-events:auto;cursor:pointer}
 .viora-dismiss:focus-visible{outline:3px solid #6559d6;outline-offset:3px}
-@media(max-width:640px){.viora-dock{width:94px;height:124px;transform:translate3d(var(--viora-x),var(--viora-y,calc(100dvh - 150px)),0)}.viora-stage{inset:0 0 14px}.viora-dismiss{top:5%;right:12%;width:1.15rem;height:1.15rem;font-size:.85rem}}
+.viora-dismiss + .viora-dismiss{top:calc(8% + 1.6rem)}
+@media(max-width:640px){.viora-dock{width:94px;height:124px;transform:translate3d(var(--viora-x),var(--viora-y,calc(100dvh - 150px)),0)}.viora-stage{inset:0 0 14px}.viora-dismiss{top:5%;right:12%;width:1.15rem;height:1.15rem;font-size:.85rem}.viora-dismiss + .viora-dismiss{top:calc(5% + 1.35rem)}}
 @media(prefers-reduced-motion:reduce){.viora-dock,.viora-dock *{scroll-behavior:auto!important;animation:none!important;transition:none!important}}

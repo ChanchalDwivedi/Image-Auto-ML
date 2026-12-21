@@ -12,6 +12,7 @@ import { dashboardRequest } from "@/lib/dashboard/client-api";
 import type { Preferences, Profile } from "@/lib/dashboard/types";
 import { NotificationBell } from "@/components/dashboard/notification-bell";
 import { BrandLogo } from "@/components/brand-logo";
+import { persistOfflineQueries, restoreOfflineQueries } from "@/lib/dashboard/offline-cache";
 
 type ShellProps = { userId: string; email: string; initialProfile: Profile | null; children: React.ReactNode };
 
@@ -81,6 +82,7 @@ function DashboardChrome({ userId, email, initialProfile, children }: ShellProps
   const [identityChanged, setIdentityChanged] = useState(false);
   const [preferenceError, setPreferenceError] = useState(false);
   const [preferenceSaving, setPreferenceSaving] = useState(false);
+  const [offline, setOffline] = useState(false);
   const sidebarRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
@@ -89,6 +91,16 @@ function DashboardChrome({ userId, email, initialProfile, children }: ShellProps
   const preferences = useQuery({ queryKey: ["preferences"],
     queryFn: ({ signal }) => dashboardRequest<Preferences>("preferences", { signal }), retry: 1 });
   const collapsed = collapsedOverride ?? preferences.data?.sidebar_collapsed ?? false;
+  useEffect(() => {
+    setOffline(!navigator.onLine);
+    const onOffline = () => setOffline(true);
+    const onOnline = () => { setOffline(false); persistOfflineQueries(queryClient, userId); };
+    restoreOfflineQueries(queryClient, userId);
+    window.addEventListener("offline", onOffline);
+    window.addEventListener("online", onOnline);
+    const unsubscribe = queryClient.getQueryCache().subscribe(() => persistOfflineQueries(queryClient, userId));
+    return () => { window.removeEventListener("offline", onOffline); window.removeEventListener("online", onOnline); unsubscribe(); };
+  }, [queryClient, userId]);
   useEffect(() => {
     const auth = browserAuth();
     const subscription = auth?.auth.onAuthStateChange((event, session) => {
@@ -130,6 +142,7 @@ function DashboardChrome({ userId, email, initialProfile, children }: ShellProps
     }
     if (preferences.data?.reduced_motion) document.documentElement.dataset.reducedMotion = "true";
     else delete document.documentElement.dataset.reducedMotion;
+    window.dispatchEvent(new Event("image-automl-reduced-motion-change"));
     return () => { delete document.documentElement.dataset.reducedMotion; };
   }, [preferences.data?.theme, preferences.data?.reduced_motion]);
   const name = initialProfile?.full_name.trim() || email.split("@")[0];
@@ -171,7 +184,7 @@ function DashboardChrome({ userId, email, initialProfile, children }: ShellProps
     <div className="app-main-wrap" inert={drawer}>
       <header className="app-topbar"><button ref={menuRef} type="button" className="app-menu-button" onClick={() => setDrawer(true)} aria-label="Open navigation" aria-expanded={drawer}><Menu size={21} /></button>
         <nav aria-label="Breadcrumb" className="app-breadcrumb"><Link href="/dashboard">Dashboard</Link>{crumbs.map((crumb, index) => <span key={`${crumb}-${index}`}> / {decodeURIComponent(crumb).replaceAll("-", " ")}</span>)}</nav>
-        <div className="app-top-actions"><DashboardTheme /><NotificationBell />
+        <div className="app-top-actions"><DashboardTheme />{offline ? <span className="app-muted" role="status">Offline — saved data may be stale</span> : null}<NotificationBell />
           <details className="app-avatar-menu"><summary aria-label="Account menu" title={email}><span aria-hidden="true">{initials}</span></summary>
             <div><p>{name}<small>{email}</small></p><Link href="/dashboard/profile"><UserRound size={17} /> Profile</Link><Link href="/dashboard/settings"><Settings size={17} /> Settings</Link><DashboardLogout /></div>
           </details></div></header>

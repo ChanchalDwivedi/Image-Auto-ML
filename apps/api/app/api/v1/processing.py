@@ -2,6 +2,7 @@
 
 import asyncio
 import json
+import logging
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query
@@ -9,11 +10,14 @@ from fastapi.responses import StreamingResponse
 
 from app.core.auth import VerifiedIdentity, require_identity
 from app.core.config import Settings, get_settings
-from app.core.processing import create_or_get_job, read_events, read_job, request_transition
+from app.core.processing import (create_or_get_job, mark_dispatch_pending,
+                                 mark_dispatch_published, read_events, read_job,
+                                 request_transition)
 from app.worker.celery_app import QueueUnavailable, enqueue_processing, celery_app
 from app.schemas.processing import ProcessingEventsResponse, ProcessingJobResponse
 
 router = APIRouter(prefix="/api/v1", tags=["processing"])
+logger = logging.getLogger(__name__)
 
 
 @router.post("/projects/{project_id}/processing", response_model=ProcessingJobResponse, status_code=202)
@@ -26,18 +30,23 @@ def start_processing(
     if celery_app is None:
         raise HTTPException(status_code=503, detail="Processing worker is not configured")
     job = create_or_get_job(settings, identity.user_id, project_id, idempotency_key)
-    if not job.pop("_existing", False):
+    existing = job.pop("_existing", False)
+    if not existing or (job["status"] == "queued" and job.get("error_code") == "dispatch_unavailable"):
         try:
-            enqueue_processing(str(job["id"]), str(job["project_id"]))
+            task_id = enqueue_processing(str(job["id"]), str(job["project_id"]))
+            logger.info("processing submission committed job_id=%s task_id=%s", job["id"], task_id)
         except QueueUnavailable:
+            mark_dispatch_pending(settings, identity.user_id, job["id"])
             raise HTTPException(status_code=503, detail="Processing worker is not configured") from None
+        mark_dispatch_published(settings, identity.user_id, job["id"])
     return ProcessingJobResponse(**job)
 
 
 @router.get("/projects/{project_id}/processing", response_model=ProcessingJobResponse)
 def processing_status(project_id: UUID, identity: VerifiedIdentity = Depends(require_identity),
                       settings: Settings = Depends(get_settings)) -> ProcessingJobResponse:
-    return ProcessingJobResponse(**read_job(settings, identity.user_id, project_id))
+    job = read_job(settings, identity.user_id, project_id)
+    return ProcessingJobResponse(**job)
 
 
 @router.get("/projects/{project_id}/processing/events", response_model=ProcessingEventsResponse)
@@ -77,18 +86,34 @@ async def processing_stream(project_id: UUID, after: int = Query(default=0, ge=0
 @router.post("/projects/{project_id}/processing/cancel", response_model=ProcessingJobResponse)
 def cancel_processing(project_id: UUID, identity: VerifiedIdentity = Depends(require_identity),
                       settings: Settings = Depends(get_settings)) -> ProcessingJobResponse:
-    return ProcessingJobResponse(**request_transition(settings, identity.user_id, project_id, "cancel"))
+    result = request_transition(settings, identity.user_id, project_id, "cancel")
+    logger.info("processing cancellation accepted project_id=%s status=%s stage=%s", project_id, result["status"], result["stage"])
+    return ProcessingJobResponse(**result)
 
 
 @router.post("/projects/{project_id}/processing/retry", response_model=ProcessingJobResponse)
 def retry_processing(project_id: UUID, identity: VerifiedIdentity = Depends(require_identity),
                      settings: Settings = Depends(get_settings)) -> ProcessingJobResponse:
-    read_job(settings, identity.user_id, project_id)
+    current = read_job(settings, identity.user_id, project_id)
     if celery_app is None:
         raise HTTPException(status_code=503, detail="Processing worker is not configured")
-    job = create_or_get_job(settings, identity.user_id, project_id, f"retry-{identity.user_id}-{project_id}")
-    try:
-        enqueue_processing(str(job["id"]), str(job["project_id"]))
-    except QueueUnavailable:
-        raise HTTPException(status_code=503, detail="Processing worker is not configured") from None
+    if current["status"] == "queued" and current.get("error_code") == "dispatch_unavailable":
+        try:
+            task_id = enqueue_processing(str(current["id"]), str(current["project_id"]))
+            logger.info("processing dispatch recovered job_id=%s task_id=%s", current["id"], task_id)
+        except QueueUnavailable:
+            mark_dispatch_pending(settings, identity.user_id, current["id"])
+            raise HTTPException(status_code=503, detail="Processing worker is not configured") from None
+        mark_dispatch_published(settings, identity.user_id, current["id"])
+        return ProcessingJobResponse(**read_job(settings, identity.user_id, project_id))
+    job = create_or_get_job(settings, identity.user_id, project_id,
+                            f"retry-{identity.user_id}-{project_id}",
+                            allow_terminal_retry=True)
+    if not job.pop("_existing", False):
+        try:
+            enqueue_processing(str(job["id"]), str(job["project_id"]))
+        except QueueUnavailable:
+            mark_dispatch_pending(settings, identity.user_id, job["id"])
+            raise HTTPException(status_code=503, detail="Processing worker is not configured") from None
+        mark_dispatch_published(settings, identity.user_id, job["id"])
     return ProcessingJobResponse(**job)

@@ -36,3 +36,9 @@ class NotificationCapabilities(BaseModel):
     push_delivery: bool = False
     email_delivery: bool = False
     automatic_creation: bool = False
+
+
+class PushSubscriptionRequest(BaseModel):
+    endpoint: str = Field(min_length=1, max_length=2048)
+    p256dh: str = Field(min_length=1, max_length=256)
+    auth: str = Field(min_length=1, max_length=256)

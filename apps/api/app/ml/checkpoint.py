@@ -33,3 +33,23 @@ def file_sha256(path: str | Path) -> str:
         for chunk in iter(lambda: handle.read(1024 * 1024), b""):
             digest.update(chunk)
     return digest.hexdigest()
+
+
+def atomic_checkpoint_write(payload: dict[str, Any], destination: str | Path) -> str:
+    """Write a real checkpoint atomically and return its SHA-256 checksum."""
+    import os
+    import tempfile
+
+    import torch
+
+    target = Path(destination).resolve()
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, temporary = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=target.parent)
+    os.close(fd)
+    temporary_path = Path(temporary)
+    try:
+        torch.save(payload, temporary_path)
+        os.replace(temporary_path, target)
+    finally:
+        temporary_path.unlink(missing_ok=True)
+    return file_sha256(target)

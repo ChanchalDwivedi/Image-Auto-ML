@@ -1,0 +1,22 @@
+{
+  "architecture": "MobileNetV3-Large",
+  "artifact_sha256": "e1f510359557812c397b9942ffcc71739692dc6958a278762a899f3194610aff",
+  "class_count": 2,
+  "framework": "PyTorch/ONNX",
+  "onnx": {
+    "class_mapping": {
+      "cat": 0,
+      "dog": 1
+    },
+    "format": "onnx",
+    "opset": 18,
+    "preprocessing": {
+      "input_size": [
+        224,
+        224
+      ]
+    },
+    "sha256": "69eb4590c38b0a86a02449aceaaf7288ad3c22a0b2136c752dad282e141ea7e0",
+    "size_bytes": 16808375
+  }
+}

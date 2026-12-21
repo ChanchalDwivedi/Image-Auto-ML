@@ -18,6 +18,9 @@ class Settings(BaseModel):
     database_url: str | None = None
     jwt_audience: str = Field(default="authenticated", min_length=1)
     allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1", "testserver")
+    vapid_public_key: str | None = None
+    vapid_private_key: str | None = None
+    vapid_subject: str | None = None
 
     @model_validator(mode="after")
     def validate_boundaries(self) -> "Settings":
@@ -99,4 +102,7 @@ def get_settings() -> Settings:
         database_url=os.getenv("DATABASE_URL"),
         jwt_audience=os.getenv("SUPABASE_JWT_AUDIENCE", "authenticated"),
         allowed_hosts=tuple(host.strip() for host in os.getenv("API_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(",")),
+        vapid_public_key=os.getenv("VAPID_PUBLIC_KEY"),
+        vapid_private_key=os.getenv("VAPID_PRIVATE_KEY"),
+        vapid_subject=os.getenv("VAPID_SUBJECT"),
     )

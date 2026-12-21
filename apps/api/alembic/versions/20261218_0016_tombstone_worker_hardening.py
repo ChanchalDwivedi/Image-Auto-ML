@@ -14,7 +14,28 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.execute("ALTER ROLE image_automl_worker NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE NOREPLICATION")
+    # Managed Supabase rejects ALTER ROLE role-attribute statements from the
+    # migration identity. Migration 0012 creates this role with these exact
+    # restrictions; assert that state here instead of attempting a privileged
+    # rewrite. This keeps drift fail-closed without requiring superuser DDL.
+    op.execute("""
+        DO $$
+        DECLARE worker pg_roles%ROWTYPE;
+        BEGIN
+            SELECT * INTO worker FROM pg_roles WHERE rolname = 'image_automl_worker';
+            IF NOT FOUND
+               OR worker.rolcanlogin
+               OR worker.rolsuper
+               OR worker.rolinherit
+               OR worker.rolcreaterole
+               OR worker.rolcreatedb
+               OR worker.rolreplication
+               OR worker.rolbypassrls THEN
+                RAISE EXCEPTION 'image_automl_worker role is missing or has unsafe attributes'
+                    USING ERRCODE = '42501';
+            END IF;
+        END $$
+    """)
     op.execute("""
         DROP POLICY IF EXISTS projects_api_write_update ON public.projects;
         CREATE POLICY projects_api_write_update ON public.projects

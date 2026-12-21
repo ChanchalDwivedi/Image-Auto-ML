@@ -11,7 +11,8 @@ const STAGES = ["discovering_relevant_images", "downloading_images", "validating
 function stageLabel(value: string | null | undefined) { return (value ?? "queued").replaceAll("_", " ").replace(/\b\w/g, (letter) => letter.toUpperCase()); }
 
 async function action(id: string, operation: "processing" | "cancel" | "retry") {
-  const response = await fetch(`/dashboard/api/v1/projects/${encodeURIComponent(id)}/${operation}`, { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, credentials: "same-origin", cache: "no-store", body: "{}" });
+  const path = operation === "processing" ? "processing" : `processing/${operation}`;
+  const response = await fetch(`/dashboard/api/v1/projects/${encodeURIComponent(id)}/${path}`, { method: "POST", headers: { "Content-Type": "application/json", "Idempotency-Key": crypto.randomUUID() }, credentials: "same-origin", cache: "no-store", body: "{}" });
   if (!response.ok) { let detail = "The processing request could not be completed."; try { detail = (await response.json() as { detail?: string }).detail ?? detail; } catch { /* safe generic error */ } throw new Error(detail); }
   return await response.json() as ProcessingStatus;
 }
@@ -33,6 +34,13 @@ export default function ProcessingPanel({ id, projectStatus }: { id: string; pro
       : currentStatus === "failed" ? "Error"
       : currentStatus === "cancelled" ? "Inactive"
       : currentStatus === "queued" ? "Training queued"
+      : currentStage === "discovering_relevant_images" ? "Discovering Relevant Images"
+      : currentStage === "downloading_images" ? "Downloading Images"
+      : currentStage === "validating_image_quality" ? "Validating Image Quality"
+      : currentStage === "removing_duplicates" ? "Removing Duplicates"
+      : currentStage === "balancing_dataset" ? "Balancing Dataset"
+      : currentStage === "preparing_dataset_splits" ? "Preparing Dataset Splits"
+      : currentStage === "dataset_preparation_completed" ? "Dataset Preparation Completed"
       : stageLabel(currentStage)
       || (active ? "Processing" : null);
     if (eventName) window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: eventName, priority: currentStatus === "failed" ? 5 : active ? 4 : 4, durationMs: active ? 0 : undefined } }));
