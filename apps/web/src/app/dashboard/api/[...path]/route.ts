@@ -43,6 +43,12 @@ function allowedPath(parts: string[], method: string): string | null {
     && /^[0-9a-fA-F-]{36}$/.test(parts[6])
     && ["status", "download"].includes(parts[7]);
   if (method === "GET" && modelExportPath) return `/api/${path}`;
+  const chartPath = parts.length === 8
+    && parts[0] === "v1" && parts[1] === "projects"
+    && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "models"
+    && parts[4].length > 0 && /^[0-9a-fA-F-]{36}$/.test(parts[5])
+    && parts[6] === "charts" && /^[a-z_]+$/.test(parts[7]);
+  if (method === "GET" && chartPath) return `/api/${path}`;
   const modelExportCreatePath = parts.length === 7
     && parts[0] === "v1"
     && parts[1] === "projects"
@@ -57,7 +63,7 @@ function allowedPath(parts: string[], method: string): string | null {
     && parts[1] === "projects"
     && /^[0-9a-fA-F-]{36}$/.test(parts[2])
     && parts[3] === "reports"
-    && ["dashboard", "dataset", "evaluation"].includes(parts[4])
+    && ["comparison", "dashboard", "dataset", "evaluation"].includes(parts[4])
     && ["status", "download"].includes(parts[5]);
   if (method === "GET" && reportPath) return `/api/${path}`;
   const reportCreatePath = parts.length === 5
@@ -142,6 +148,17 @@ async function forward(request: NextRequest, context: RouteContext): Promise<Nex
     if (targetPath.endsWith("/processing/stream")) {
       return new NextResponse(response.body, { status: response.status,
         headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "Connection": "keep-alive" } });
+    }
+    const binaryDownload = (parts.length === 8 && parts[5] && parts[6] === "exports" && parts[7] === "download")
+      || (parts.length === 6 && parts[3] === "reports" && parts[5] === "download")
+      || (parts.length === 8 && parts[6] === "charts");
+    if (binaryDownload && response.ok) {
+      const content = await response.arrayBuffer();
+      if (content.byteLength > 50_000_000) throw new Error("oversized download");
+      return new NextResponse(content, { status: response.status,
+        headers: { "Content-Type": response.headers.get("content-type") ?? "application/octet-stream",
+          "Content-Disposition": response.headers.get("content-disposition") ?? "attachment",
+          "Cache-Control": "private, no-store" } });
     }
     const content = await response.text();
     if (content.length > 200000) throw new Error("oversized API response");

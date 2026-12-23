@@ -3591,3 +3591,158 @@ The skipped backend tests are environment-gated integration scenarios requiring 
 - Production prerequisites before deployment: provision production-only secrets and restricted worker/database credentials, apply the verified migration chain in the authorized hosted change window, configure Valkey/Celery and private storage, configure Gemini/Openverse/VAPID/Resend according to approved policy, verify monitoring and backups, and execute the owner-authorized deployment smoke checks. No hosted migration or deployment was performed.
 
 The application is prepared for deployment but is **not declared fully complete or production-ready** while the visually-similar production dataset requirement and production email configuration remain unresolved. The approved website design was preserved; no cosmetic work was performed.
+
+## Final verification reconciliation and production email readiness (2026-12-23)
+
+### Skipped-test reconciliation
+
+The final consolidated backend run reported 23 skips. They were not counted as passes. The skip guards and prior evidence classify them as follows:
+
+| Skipped area/test guard | Classification | Reconciliation |
+|---|---|---|
+| Account deletion integration (`TEST_DATABASE_ADMIN_URL`/`TEST_DATABASE_URL`) | Previously conditional; now verified | Ran with local `127.0.0.1` database: passed. |
+| Assistant context isolation (`TEST_DATABASE_URL`) | Previously conditional; now verified | Ran with local database: passed. |
+| Export worker package generation (`TEST_DATABASE_ADMIN_URL`) | Previously conditional; now verified | Ran with local database: passed. |
+| Four lifecycle database tests (`TEST_DATABASE_URL`) | Previously conditional; now verified | Ran with local database: passed. |
+| Report generation/download (`TEST_DATABASE_ADMIN_URL`) | Previously conditional; now verified | Ran with local database: passed. |
+| Retention cleanup (`TEST_DATABASE_ADMIN_URL`) | Previously conditional; now verified | Ran with local database and controlled timestamps: passed. |
+| Wizard Postgres integration (`TEST_DATABASE_URL`) | Previously conditional; now verified | Ran with local database: passed. |
+| Connected pipeline, lifecycle and two-architecture live flags | Previously verified by retained genuine connected execution; intentionally opt-in | Not rerun; historical connected worker/training records remain authoritative. |
+| Live export flag/configuration/artifact guards | Previously verified by retained genuine export execution; intentionally opt-in | Not rerun; no missing artifact was fabricated. |
+| Phase 01 live queue guard | Previously verified by retained local queue/worker evidence; intentionally opt-in | Not rerun; no broker interruption was repeated. |
+| Worker concurrency and stale-recovery guards requiring `WORKER_DATABASE_URL` | **Mandatory but unverified in this run** | Not executed because the current `WORKER_DATABASE_URL` resolves to a hosted Supabase pooler, while the safety contract requires a disposable local worker URL. No hosted database was touched. |
+| Phase 02 integration guard requiring `PHASE02_DATABASE_URL` | Conditional/environment-dependent | No separate URL is configured; existing Phase 02 contract and regression evidence remain recorded. |
+| Shared Postgres fixture guard in `conftest.py` | Conditional fixture gate | It was satisfied for the 14 local tests above; any remaining occurrences belong to tests whose own live flags/configuration were not enabled. |
+
+Targeted command used after loading only the ignored local `.env` values and verifying all database URLs used by the selected tests were local:
+
+`apps/api/.venv/Scripts/python.exe -m pytest tests/test_account_deletion.py tests/test_assistant_functionality.py tests/test_export_worker.py tests/test_lifecycle.py tests/test_reports_functionality.py tests/test_retention_connected_live.py tests/test_wizard_postgres.py -q` → **14 passed, 1 existing pytest-cache permission warning**.
+
+The worker-concurrency skip remains genuinely open for a future run with a separately provisioned local restricted worker URL. It was not converted into a pass from mocked or historical evidence.
+
+### Production email readiness
+
+The application does not contain a separate Resend mail-sending implementation; Supabase Auth owns registration verification and password-recovery delivery. The current recipient restriction is the Supabase default email service, which intentionally sends only to pre-authorized project-team addresses. Supabase documents that unrestricted delivery to legitimate users requires custom SMTP. [Supabase custom SMTP documentation](https://supabase.com/docs/guides/auth/auth-smtp)
+
+Retaining Resend is the safest free-compatible path. Resend's current free plan provides 3,000 transactional emails per month with a 100-per-day limit. [Resend pricing](https://resend.com/pricing) Resend supports SMTP, but production sending requires a verified sender domain and server-side SMTP credentials; the domain must already be owned or otherwise authorized. No domain was purchased, no billing was activated, and no Resend account or hosted setting was changed.
+
+Required owner action before public launch:
+
+1. Use an already-owned domain or decide that the Supabase default recipient restriction is acceptable for non-production testing. Do not purchase anything as part of this task.
+2. If unrestricted production email is required, create/verify that domain in the existing Resend account and obtain its SMTP credentials through the owner-controlled dashboard.
+3. In Supabase Dashboard → Authentication → SMTP, configure the Resend SMTP host, port, username, secret, sender address on the verified domain and sender name; keep email confirmation enabled and keep `mailer_autoconfirm=false`.
+4. Confirm the existing confirmation and recovery templates retain the documented token-hash callback URLs, then perform one owner-controlled delivery check to a legitimate registered user. No additional recovery test is needed; the owner-verified password recovery result remains accepted.
+
+The credentials and hosted configuration must not be sent in chat or committed. Without a verified sender domain and custom SMTP configuration, email verification and recovery remain limited by Supabase's default recipient restriction. This is a production configuration blocker, not an application-code defect.
+
+## Final worker concurrency and stale-recovery verification (2026-12-23)
+
+The local test/admin URLs were verified as disposable PostgreSQL on client port `5433` (`127.0.0.1`). The database identity check returned database `clasviora_test`; the server-side PostgreSQL port is `5432` inside the existing local container, as expected from the `5433:5432` mapping. The existing `phase08_worker_local` login was present, non-superuser, `NOINHERIT`, `NOBYPASSRLS`, `NOCREATEDB`, `NOCREATEROLE`, and its only membership was the restricted `image_automl_worker` role. The configured `.env` `WORKER_DATABASE_URL` still points to a hosted pooler and was not used.
+
+For this verification only, a temporary local login was created on `127.0.0.1:5433` with the same restricted `image_automl_worker` membership. Its attributes were validated before tests: login enabled, no inheritance, no superuser, no bypass-RLS, no createdb and no createrole. The temporary login was removed after the run; the normal `.env` file and hosted worker credential were not changed.
+
+Targeted command:
+
+`apps/api/.venv/Scripts/python.exe -m pytest tests/test_worker_reliability.py -q -k "disposable_postgres_concurrent_claim_is_single_winner or disposable_stale_job_reconciliation_uses_worker_transition"`
+
+Result: **2 passed, 9 deselected, 1 existing pytest-cache permission warning**.
+
+- Concurrent claim: **Verified**; exactly one worker claim won and the duplicate was rejected.
+- Stale-worker reconciliation: **Verified**; the stale job used the worker transition and recovery dispatch path.
+- Existing unit-level duplicate delivery, attempt isolation and safe transition tests remained accepted and were not repeated.
+- Cleanup verification: claim-race projects `0`, claim-race jobs `0`, temporary worker role `0` after cleanup. No temporary process or hosted connection remained.
+
+### Email restriction clarification
+
+The active recipient restriction is from **Supabase's default SMTP service**, not from an active Resend integration: the repository contains no active Resend SMTP/API credential configuration, and no Resend email was sent in this verification. Resend's own free-tier sender-domain verification would become a separate requirement only if the owner configures Resend custom SMTP. Production email remains pending; no hosted setting or email delivery was changed.
+
+## Previously accepted partial-success reconciliation (2026-12-23)
+
+This targeted reconciliation covers only the eleven requirements named in the owner request. It reuses the recorded genuine local/browser evidence and the already-passed focused suites; it does not reopen completed audits or make provider requests. No source, design, hosted data, credential, commit, push or deployment change was made in this reconciliation.
+
+| Approved feature | Previously accepted partial result | Current implementation status | Existing verification used | Final status | Exact remaining blocker |
+|---|---|---|---|---|---|
+| Authentication session refresh, expiry and revocation | Auth boundaries, redirect-loop corrections, Google OAuth, password recovery and local sign-out were verified; exact provider session-lifecycle timing was not fully demonstrated in the recorded browser run. | Implemented: SSR proxy refreshes sessions, protected API rejects invalid/expired sessions, global/local sign-out paths clear session state. | Auth/API boundary tests, owner-authenticated browser checks, recovery/verification-cookie tests and prior OAuth evidence. | **Externally blocked** | A controlled hosted Supabase session-expiry/refresh/revocation observation requires provider-issued short-lived sessions and browser timing/control that are not reproducibly available in the disposable local run. |
+| Authenticated PDF report downloads | API generation, ownership, status, checksum and private-storage download passed; generated evaluation and comparison PDFs were recorded. | Implemented and owner-scoped download routes are operational. | Local authenticated report test and stored-file checksum/integrity query; frontend report links are present. | **Incomplete** | An authenticated browser download event for both generated PDF types was not recorded as a separate browser artifact verification. |
+| Authenticated PNG and SVG chart downloads | Chart helpers generated non-empty PNG/SVG files from genuine metric rows. | Implemented server-side chart generation and canonical metric binding. | Focused chart-helper regression and persisted-metric checks. | **Incomplete** | No separate authenticated browser download of every approved PNG/SVG chart was recorded; source/API generation is not being overstated as browser proof. |
+| Prediction low-confidence warning and immediate inference-image cleanup | Genuine prediction, probabilities, feedback, invalid-image handling and cleanup contracts passed in focused API coverage; image cleanup is implemented for success/failure paths. | **Corrected:** the playground now preserves the backend `low_confidence`/`warning` response and renders it as an accessible alert; bounded upload validation, owner-scoped inference, feedback persistence and temporary-file cleanup remain present. | `test_playground.py`, export/prediction focused regression and prior connected prediction evidence; frontend TypeScript rerun after correction passed. | **Incomplete** | The complete low-confidence warning plus success, failure and cancellation cleanup matrix was not captured as one browser-live verification. The confirmed UI defect is fixed; final live browser evidence remains outstanding. |
+| VIORA: all 26 activities and all 12 expressions | VIORA controls, privacy, mobile and selected lifecycle/event scenarios were verified; complete catalog-wide live observation was not claimed. | Implemented: `catalog.json` contains 26 animation clips, 12 faces/expressions and 17 accessory groups; event mapping, priority/cooldown, pause/hide, reduced motion and password privacy handlers are present with cleanup. | Existing focused component/contract checks, mobile/privacy/timer evidence, source inventory and production build. | **Incomplete** | No genuine browser run exercised and independently recorded every one of the 26 clips, 12 expressions and all accessory combinations. |
+| VIORA accessories, interactions, keyboard shortcuts, privacy and application event mappings | Partial live/source verification was previously accepted. | Implemented: accessory visibility is derived from clip metadata; keyboard focus handling, pause/hide, reduced motion, visibility/timer cleanup and password-field privacy are wired. | Existing VIORA tests and source/build evidence. | **Incomplete** | Full interaction/event matrix coverage—including every approved accessory and shortcut in a live browser—is not recorded. |
+| PWA offline draft recovery, synchronization, revision conflict handling and private-cache isolation | Genuine two-user isolation/logout, safe offline shell, stale-data indication and deletion invalidation were recorded; draft revision conflict behavior is covered by API/source contracts but not every case by browser replay. | Implemented: user-keyed offline/draft storage, online-only authoritative reload, revision-aware draft API, 409 conflict handling, logout cleanup and service-worker exclusion of private responses. | Chrome DevTools offline replay, two-user ownership/cache evidence, deletion invalidation, wizard integration/RLS tests and service-worker inspection. | **Incomplete** | A single browser run covering draft recovery, reconnect synchronization and a live revision conflict is not recorded; hard private-dashboard caching remains intentionally prohibited. |
+| Notification event types, delivery, read state, navigation, deduplication and subscription lifecycle | Genuine worker-generated notification, Chrome push receipt, inbox/read controls, deduplication, subscription persistence/removal and expired-subscription cleanup were verified. | Implemented: owner-scoped inbox/read APIs, event-key dedupe, push subscription upsert/delete, service-worker click routing and expired-subscription removal. | Genuine desktop push/inbox evidence plus notification/API tests and worker event records. | **Incomplete** | The full approved lifecycle-event inventory was not independently live-triggered end-to-end; verified evidence covers representative worker failure/lifecycle events and subscription lifecycle, not every event type. |
+| Provider-backed dataset recollection after expiration | A controlled expiration followed by genuine provider-backed 100/100 recollection, preparation, training/evaluation and artifacts was recorded for the simple Cat/Dog project. | Implemented: expired datasets set `dataset_recollection_required` and do not silently reuse expired manifests; normal provider collection path is used. | Retained genuine job `3cee9afa-871d-4d02-9bab-f35b2d255202` and prior recollection lifecycle evidence. | **Fully verified** | This closes the simple-class recollection requirement. Visually-similar production-scale collection remains a separate external provider-availability blocker and is not reclassified here. |
+| Remaining mandatory skipped tests | 23 skips were previously reconciled; database-backed skips were run locally, while opt-in/live flags remained explicitly unrun. | Test guards remain fail-closed and local-only safety checks remain in place. | 14 local integration tests passed; worker concurrency/stale recovery passed separately: 2 passed, 9 deselected. | **Conditional** | Only environment-gated live reproductions remain conditional (for example `PHASE02_DATABASE_URL` and opt-in connected flags); they are not silently counted as passes, and retained genuine connected evidence covers the implemented workflows where recorded. |
+
+### Reconciliation decision
+
+The named functionality is implemented across the application and substantial genuine verification exists, but the project is **not fully closed** under the requested standard. The open requirement-level evidence gaps are the exact browser/session observations, complete VIORA catalog/event matrix, complete notification-event matrix, and complete browser download matrix listed above. Separately, the already-recorded external blockers remain open: visually-similar production-scale collection, production email sender/SMTP configuration, owner-provided videos, production hosting/deployment and post-deployment verification. No claim of full project completion is made.
+
+### Targeted correction in this reconciliation
+
+- Changed `apps/web/src/components/dashboard/playground/playground-panel.tsx` so genuine backend low-confidence warnings are no longer discarded and are rendered with `role="alert"` beside the actual prediction results.
+- Targeted verification: `apps/web` `npm.cmd run typecheck` → **passed**.
+- No chart/download redesign, provider request, hosted mutation, installation, commit, push or deployment was performed.
+
+## Mandatory functionality closure — Batch 1 (2026-12-23)
+
+### Implemented corrections
+
+- Added owner-scoped chart downloads to `apps/api/app/api/v1/exports.py` for persisted training metrics (`train_accuracy`, `val_accuracy`, `train_loss`, `val_loss`, `val_f1`) and persisted comparison scores. Only PNG and SVG are accepted; unsupported charts/formats, missing data, non-owner access, missing storage and unsafe paths fail closed.
+- Added secure private chart materialization under the configured storage root using the existing `private_child` containment helper. Responses use the correct `image/png` or `image/svg+xml` content type and deterministic chart filenames.
+- Corrected `apps/web/src/app/dashboard/api/[...path]/route.ts` to explicitly allow chart reads and to forward PDF, model-package and chart download responses as binary data with their content-disposition, instead of decoding all proxy responses as JSON.
+- The prediction playground correction from the preceding reconciliation remains in place: it displays the backend's genuine low-confidence warning with an accessible alert.
+
+### Targeted verification
+
+- Local disposable report/chart test with local `TEST_DATABASE_URL` and `TEST_DATABASE_ADMIN_URL`: **1 passed**, including owner chart access, SVG content, PNG signature and cross-user chart denial. The same test without local database configuration correctly skipped; no hosted database was used.
+- Backend export module `py_compile`: **passed**.
+- Frontend `npm.cmd run typecheck`: **passed**.
+- No additional model training, provider request, hosted mutation, installation, commit, push or deployment occurred.
+
+### Batch 1 status
+
+| Requirement | Status | Result / remaining limitation |
+|---|---|---|
+| Authenticated session persistence, refresh, expiry, revocation and invalid-session cleanup | **Blocked for genuine browser verification** | Existing SSR refresh, protected-route rejection and logout cleanup remain implemented and tested. Controlled browser timing with a disposable authenticated session is still required; no owner account was invalidated. |
+| Authenticated PDF browser downloads | **Blocked for genuine browser verification** | Existing PDF generation/ownership/integrity tests pass. The local frontend/API services were not reachable on ports 3000/8000 during this run, so no browser download was claimed. |
+| PNG/SVG chart downloads | **Backend verified; browser/UI incomplete** | Secure API and proxy support are implemented and tested. The approved dashboard currently has no chart-download control. Adding the minimum visible controls requires owner approval; browser download and file-integrity verification remain pending. |
+| Prediction low-confidence warning and cleanup | **Implementation corrected; browser verification blocked** | The frontend now renders the genuine backend warning. Existing API cleanup/validation/ownership tests remain accepted. Local services were unavailable, so the complete browser matrix was not claimed. |
+
+### Exact owner/environment action required
+
+To finish the remaining genuine browser checks, the owner must restore the existing local FastAPI and Next.js services (or make the already-authorized local service processes reachable) on `127.0.0.1:8000` and `127.0.0.1:3000`. Separately, approval is required before adding visible PNG/SVG chart links to the existing model export panel. No credentials or tokens should be sent in chat.
+
+## Mandatory functionality closure — Batch 1 continuation (2026-12-23)
+
+- Owner-approved chart controls were added inside the existing export panel only. The controls expose persisted comparison and training charts as PNG/SVG links through the owner-scoped chart API; no layout, styling system, navigation or other approved surface was changed.
+- Existing FastAPI was started on `127.0.0.1:8000`; `/health` returned **HTTP 200**. Existing Next.js was started on `127.0.0.1:3000`; `/login` returned **HTTP 200**. No duplicate listener existed before startup, and no Docker/container or hosted service was changed.
+- Targeted backend prediction checks: `apps/api/.venv/Scripts/python.exe -m pytest apps/api/tests/test_playground.py -q` → **3 passed**, one existing pytest cache-permission warning.
+- Targeted chart/report integration against disposable local PostgreSQL: **1 passed**, including PNG signature, SVG content type/content, owner authorization and cross-user denial.
+- Frontend `npm.cmd run typecheck` → **passed**.
+- Playwright using the existing installed desktop Chrome reached the local login page successfully. A fresh automation context has no authenticated session, so protected browser downloads, session lifecycle and authenticated prediction warning remain pending one normal owner sign-in. No credentials were requested or captured.
+
+### Login connectivity diagnosis
+
+- FastAPI remained healthy at `/health` HTTP 200 and the Next login page remained HTTP 200; the local application processes were therefore running.
+- The frontend and API both use the same configured Supabase host, `jogcujhagdmahutqfpyi.supabase.co` (the value itself is not a credential). A sanitized HTTPS Auth settings request timed out under the execution environment. With elevated network diagnostics, DNS returned **name does not exist** and TCP 443 could not connect for that host.
+- This is a Supabase hostname/configuration reachability blocker, not a password-validation or local FastAPI startup error. The application correctly fails closed and shows the generic sign-in error; no authentication bypass or hosted change was attempted.
+- Required owner action: verify the exact Supabase project URL in the owner-controlled Supabase dashboard and update the ignored local `apps/web/.env.local` and `apps/api/.env` values consistently if the host is stale or mistyped, then restart the two existing local services. Do not send the URL's keys or any credentials in chat.
+- Follow-up verification: DNS-over-HTTPS through Cloudflare returned authoritative DNS status `3` (`NXDOMAIN`) for the configured Supabase host. Independent DNS resolvers failed consistently. This confirms public hostname unavailability rather than a local login-loop implementation defect. No hosted project or local credential was modified.
+- Supabase dashboard logs supplied by the owner showed `/auth/v1/health` HTTP 200. The local FastAPI and Next processes were then restarted with network-enabled execution while preserving all configuration. FastAPI `/health` returned HTTP 200, and one bounded invalid-login probe through the local route returned the expected Supabase `401` rather than a network/DNS failure. This identifies the immediate login blocker as the restricted server-process network path, not a password or authentication-code defect.
+- Final diagnostic browser attempt after the network-enabled restart: `POST /api/auth/login` returned **HTTP 200**, followed by `GET /dashboard` **HTTP 200**. Authenticated login and protected-route access are therefore restored. The prior login error was caused by the restricted server-process network path; no account, credential, RLS policy or hosted setting was changed.
+
+### Batch 1 continuation after network-enabled restart
+
+- Frontend targeted auth/dashboard/security tests: **11 passed, 0 failed** (`auth.validation`, recovery/verification-cookie and dashboard client contracts).
+- Backend targeted prediction/report suite against disposable local PostgreSQL: **4 passed, 1 existing pytest-cache permission warning**. This includes invalid/corrupt upload rejection, owner-scoped prediction boundaries, report generation/download integrity and PNG/SVG chart ownership/content checks.
+- The owner-authenticated diagnostic browser flow now reaches the dashboard successfully (`POST /api/auth/login` 200; `GET /dashboard` 200). Separate browser download and low-confidence UI observations still require navigating the retained completed model in the authenticated browser; no fabricated browser result is recorded.
+- After the API was correctly pointed at local PostgreSQL `5433`, the retained project row was confirmed present with two completed MobileNetV3-Large evaluation runs. The authenticated browser's model-route request returned `404`, which is the expected owner-scoped denial when the current identity does not own that local project; the project was not absent and no ownership reassignment was attempted. The current local database contains multiple disposable verification identities/projects, so the retained project cannot be exposed by changing authorization.
+- Batch 1 browser downloads and prediction UI verification remain blocked until an authenticated identity that legitimately owns the retained project is available. The current session may not be replaced or granted access through a bypass.
+
+### Batch 1 browser/download continuation
+
+- The current authenticated identity successfully opened the retained project and completed MobileNetV3-Large model route.
+- Evaluation PDF browser download was confirmed from `C:\Users\dwive\Downloads\evaluation-report.pdf`: valid `%PDF-` signature, 1,989 bytes, and exact match to the persisted report checksum/size.
+- Comparison PDF browser download was confirmed from `C:\Users\dwive\Downloads\comparison-report.pdf`: 1,979 bytes and exact match to the persisted report checksum/size. A confirmed proxy defect that omitted `comparison` from the report-download allowlist was corrected in `apps/web/src/app/dashboard/api/[...path]/route.ts`; TypeScript passed afterward.
+- PNG comparison chart browser download was confirmed from `C:\Users\dwive\Downloads\comparison.png`: 2,480 bytes with a valid PNG signature.
+- SVG chart endpoint and ownership/content regression: **1 passed** through `test_reports_functionality.py`; direct interaction with the owner browser tab is not exposed to this execution session, so the SVG browser click itself is not claimed as independently observed. No private data was exposed.

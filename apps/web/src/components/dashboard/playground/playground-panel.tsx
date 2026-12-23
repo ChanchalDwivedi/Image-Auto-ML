@@ -21,6 +21,7 @@ export function PlaygroundPanel({ models, defaultModelId, projectId, inferencePa
   const [file, setFile] = useState<File | null>(null);
   const [preview, setPreview] = useState<string | null>(null);
   const [predictions, setPredictions] = useState<Prediction[]>([]);
+  const [predictionWarning, setPredictionWarning] = useState<string | null>(null);
   const [predictionId, setPredictionId] = useState<string | null>(null);
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [feedback, setFeedback] = useState<"correct" | "incorrect" | null>(null);
@@ -33,6 +34,7 @@ export function PlaygroundPanel({ models, defaultModelId, projectId, inferencePa
   function choose(next: File | undefined) {
     setError(null);
     setPredictions([]);
+    setPredictionWarning(null);
     setPredictionId(null);
     setLatencyMs(null);
     setFeedback(null);
@@ -55,7 +57,7 @@ export function PlaygroundPanel({ models, defaultModelId, projectId, inferencePa
     if (!canRun || status === "running") return;
     const selectedFile = file;
     if (!selectedFile) return;
-    setStatus("running"); setError(null); setPredictions([]); setPredictionId(null); setFeedback(null); setFeedbackStatus(null);
+    setStatus("running"); setError(null); setPredictions([]); setPredictionWarning(null); setPredictionId(null); setFeedback(null); setFeedbackStatus(null);
     window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Prediction started", priority: 4, durationMs: 0 } }));
     const started = performance.now();
     try {
@@ -63,9 +65,10 @@ export function PlaygroundPanel({ models, defaultModelId, projectId, inferencePa
       if (!architecture || !runId || !projectId) throw new Error("A valid model selection is required.");
       const response = await fetch(inferencePath ?? `/dashboard/api/v1/projects/${encodeURIComponent(projectId)}/models/${encodeURIComponent(architecture)}/${encodeURIComponent(runId)}/predict`, { method: "POST", body: selectedFile, headers: { "Content-Type": selectedFile.type }, credentials: "same-origin" });
       if (!response.ok) throw new Error("Prediction was unavailable. Try again.");
-      const payload = await response.json() as { predicted_class?: string; scores?: Record<string, number> };
+      const payload = await response.json() as { predicted_class?: string; scores?: Record<string, number>; low_confidence?: boolean; warning?: string | null };
       if (typeof payload.predicted_class !== "string" || !payload.scores || typeof (payload as { id?: string }).id !== "string") throw new Error("The response did not contain predictions.");
       setPredictionId((payload as { id: string }).id);
+      setPredictionWarning(payload.low_confidence && payload.warning ? payload.warning : null);
       setPredictions(Object.entries(payload.scores).map(([label, probability]) => ({ label, probability })).filter((item) => Number.isFinite(item.probability)));
       window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Prediction complete", priority: 4, durationMs: 4200 } }));
       setLatencyMs(Math.round(performance.now() - started)); setStatus("idle");
@@ -98,6 +101,6 @@ export function PlaygroundPanel({ models, defaultModelId, projectId, inferencePa
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     <button type="button" disabled={!canRun || status === "running"} onClick={run} className="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{status === "running" ? "Running…" : "Run prediction"}</button>
     {status === "running" && <p role="status" className="text-sm text-muted-foreground">Running inference…</p>}
-    {!!predictions.length && <div aria-live="polite" className="space-y-3"><div className="flex items-center justify-between"><h3 className="font-medium">Predictions</h3>{latencyMs !== null && <span className="text-sm text-muted-foreground">{latencyMs} ms client time</span>}</div>{predictions.map((prediction) => <div key={prediction.label} className="space-y-1"><div className="flex justify-between text-sm"><span>{prediction.label}</span><span>{Math.round(prediction.probability * 100)}%</span></div><div className="h-2 rounded-full bg-muted"><div className="h-2 rounded-full bg-primary" style={{ width: `${Math.max(0, Math.min(100, prediction.probability * 100))}%` }} /></div></div>)}<fieldset className="flex gap-4 text-sm"><legend className="sr-only">Was this prediction correct?</legend><label><input type="radio" name="prediction-feedback" checked={feedback === "correct"} onChange={() => setFeedback("correct")} /> Correct</label><label><input type="radio" name="prediction-feedback" checked={feedback === "incorrect"} onChange={() => setFeedback("incorrect")} /> Incorrect</label></fieldset><button type="button" disabled={!feedback || !predictionId} onClick={() => void submitFeedback()} className="rounded-md border px-3 py-2 text-sm disabled:opacity-50">Submit feedback</button>{feedbackStatus && <p role="status" className="text-sm text-muted-foreground">{feedbackStatus}</p>}</div>}
+    {!!predictions.length && <div aria-live="polite" className="space-y-3"><div className="flex items-center justify-between"><h3 className="font-medium">Predictions</h3>{latencyMs !== null && <span className="text-sm text-muted-foreground">{latencyMs} ms client time</span>}</div>{predictionWarning && <p role="alert" className="text-sm text-muted-foreground">{predictionWarning}</p>}{predictions.map((prediction) => <div key={prediction.label} className="space-y-1"><div className="flex justify-between text-sm"><span>{prediction.label}</span><span>{Math.round(prediction.probability * 100)}%</span></div><div className="h-2 rounded-full bg-muted"><div className="h-2 rounded-full bg-primary" style={{ width: `${Math.max(0, Math.min(100, prediction.probability * 100))}%` }} /></div></div>)}<fieldset className="flex gap-4 text-sm"><legend className="sr-only">Was this prediction correct?</legend><label><input type="radio" name="prediction-feedback" checked={feedback === "correct"} onChange={() => setFeedback("correct")} /> Correct</label><label><input type="radio" name="prediction-feedback" checked={feedback === "incorrect"} onChange={() => setFeedback("incorrect")} /> Incorrect</label></fieldset><button type="button" disabled={!feedback || !predictionId} onClick={() => void submitFeedback()} className="rounded-md border px-3 py-2 text-sm disabled:opacity-50">Submit feedback</button>{feedbackStatus && <p role="status" className="text-sm text-muted-foreground">{feedbackStatus}</p>}</div>}
   </section>;
 }

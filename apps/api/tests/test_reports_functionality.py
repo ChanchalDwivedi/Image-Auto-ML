@@ -31,8 +31,10 @@ def test_authenticated_report_generation_download_and_ownership(tmp_path: Path, 
               (id, project_id, dataset_id, status, test_size, split_fingerprint, preprocessing,
                hardware, dataset_stats, training_history, finished_at)
             VALUES (:id, :project_id, 'report-fixture', 'completed', 4, 'split', '{}'::jsonb,
-                    '{}'::jsonb, CAST(:stats AS jsonb), '[]'::jsonb, now())
-        """), {"id": run_id, "project_id": project_id, "stats": json.dumps({"counts": {"cat": 2, "dog": 2}})})
+                    '{}'::jsonb, CAST(:stats AS jsonb), CAST(:history AS jsonb), now())
+        """), {"id": run_id, "project_id": project_id, "stats": json.dumps({"counts": {"cat": 2, "dog": 2}}),
+                "history": json.dumps([{"epoch": 1, "train_accuracy": .5, "val_accuracy": .4, "train_loss": .8, "val_loss": .9, "val_f1": .4},
+                                        {"epoch": 2, "train_accuracy": .8, "val_accuracy": .75, "train_loss": .4, "val_loss": .5, "val_f1": .75}])})
         connection.execute(text("""
             INSERT INTO public.evaluation_benchmarks
               (run_id, architecture, accuracy, macro_precision, macro_recall, macro_f1,
@@ -52,9 +54,15 @@ def test_authenticated_report_generation_download_and_ownership(tmp_path: Path, 
             assert report["status"] == "ready" and len(report["checksum_sha256"]) == 64
             downloaded = client.get(f"/api/v1/projects/{project_id}/reports/evaluation/download?run_id={run_id}")
             assert downloaded.status_code == 200 and downloaded.content.startswith(b"%PDF")
+            chart = client.get(f"/api/v1/projects/{project_id}/models/MobileNetV3-Large/{run_id}/charts/val_accuracy?format=svg")
+            assert chart.status_code == 200 and chart.headers["content-type"].startswith("image/svg+xml") and b"val_accuracy" in chart.content
+            chart_png = client.get(f"/api/v1/projects/{project_id}/models/MobileNetV3-Large/{run_id}/charts/comparison?format=png")
+            assert chart_png.status_code == 200 and chart_png.headers["content-type"].startswith("image/png") and chart_png.content.startswith(b"\x89PNG")
             app.dependency_overrides[require_identity] = lambda: VerifiedIdentity(other, "other@example.test")
             denied = client.get(f"/api/v1/projects/{project_id}/reports/evaluation/download?run_id={run_id}")
             assert denied.status_code == 404
+            denied_chart = client.get(f"/api/v1/projects/{project_id}/models/MobileNetV3-Large/{run_id}/charts/val_accuracy?format=svg")
+            assert denied_chart.status_code == 404
             digest = hashlib.sha256(downloaded.content).hexdigest()
             assert digest == report["checksum_sha256"]
     finally:

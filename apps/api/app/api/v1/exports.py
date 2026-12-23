@@ -15,6 +15,7 @@ from app.core.database import user_connection
 from app.ml.checkpoint import file_sha256
 from app.core.storage import private_child
 from app.exports.reports import build_pdf_report
+from app.exports.charts import export_comparison_chart, export_training_chart
 from app.worker.celery_app import QueueUnavailable, celery_app, enqueue_export
 
 router = APIRouter(prefix="/api/v1", tags=["exports"])
@@ -48,6 +49,10 @@ class ReportRequest(BaseModel):
     size_bytes: int | None = None
     checksum_sha256: str | None = None
     expires_at: datetime | None = None
+
+
+CHARTS = {"train_accuracy", "val_accuracy", "train_loss", "val_loss", "val_f1", "comparison"}
+CHART_FORMATS = {"png": "image/png", "svg": "image/svg+xml"}
 
 
 @router.get("/projects/{project_id}/models/{architecture}/{run_id}/exports", response_model=list[ExportStatus])
@@ -244,3 +249,46 @@ def report_action(project_id: UUID, kind: Literal["comparison", "dataset", "eval
         return reports(project_id, identity, settings)
     path, name = _private_file(settings, identity.user_id, project_id, run_id, "report", format="pdf", report_kind=kind)
     return FileResponse(path, media_type="application/pdf", filename=f"{name}.pdf")
+
+
+@router.get("/projects/{project_id}/models/{architecture}/{run_id}/charts/{chart}")
+def chart_download(project_id: UUID, architecture: str, run_id: UUID, chart: str,
+                   format: Literal["png", "svg"] = Query(default="svg"),
+                   identity: VerifiedIdentity = Depends(require_identity), settings: Settings = Depends(get_settings)):
+    """Render one owner-scoped chart from persisted evaluation data and return it privately."""
+    if chart not in CHARTS:
+        raise HTTPException(status_code=404, detail="Chart is unavailable")
+    root_value = os.getenv("MODEL_STORAGE_ROOT")
+    if not root_value:
+        raise HTTPException(status_code=503, detail="Export storage is not configured")
+    root = Path(root_value).resolve()
+    with user_connection(settings, identity.user_id) as connection:
+        owned = connection.execute(text("""
+            SELECT r.training_history
+            FROM public.evaluation_runs r JOIN public.projects p ON p.id = r.project_id
+            WHERE r.id=:run_id AND r.project_id=:project_id AND p.owner_id=:user_id
+        """), {"run_id": run_id, "project_id": project_id, "user_id": identity.user_id}).mappings().one_or_none()
+        if owned is None:
+            raise HTTPException(status_code=404, detail="Chart is unavailable")
+        if chart == "comparison":
+            rows = connection.execute(text("""
+                SELECT architecture, score FROM public.evaluation_benchmarks
+                WHERE run_id=:run_id AND score IS NOT NULL ORDER BY architecture
+            """), {"run_id": run_id}).mappings().all()
+            models = [(str(row["architecture"]), float(row["score"])) for row in rows]
+            if not models:
+                raise HTTPException(status_code=409, detail="Chart data is unavailable")
+        else:
+            history = owned["training_history"] or []
+            if not isinstance(history, list) or not history:
+                raise HTTPException(status_code=409, detail="Chart data is unavailable")
+    relative = Path(f"artifacts/{project_id}/charts/{run_id}-{chart}.{format}")
+    destination = private_child(root, str(relative))
+    try:
+        if chart == "comparison":
+            export_comparison_chart(destination, models=models)
+        else:
+            export_training_chart(destination, history=history, metric=chart)
+    except (KeyError, TypeError, ValueError):
+        raise HTTPException(status_code=409, detail="Chart data is unavailable") from None
+    return FileResponse(destination, media_type=CHART_FORMATS[format], filename=f"{chart}.{format}")
