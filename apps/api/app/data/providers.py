@@ -7,6 +7,9 @@ projects, persist hosted records, or enable CC BY collection by default.
 from __future__ import annotations
 
 import asyncio
+import os
+import time
+from datetime import datetime, timezone
 from dataclasses import dataclass
 from typing import Any
 
@@ -17,7 +20,12 @@ from app.data.licenses import collection_license_decision, normalize_license
 
 MAX_PAGE_SIZE = 20
 MAX_PAGES = 3
-DEFAULT_HEADERS = {"User-Agent": "CLASVIORA-AI-dataset-demo/0.1", "Accept": "application/json"}
+DEFAULT_HEADERS = {
+    "User-Agent": "CLASVIORA-AI-dataset-engine/0.3 (+https://github.com/ChanchalDwivedi/Image-Auto-ML)",
+    "Accept": "application/json",
+    "Accept-Encoding": "gzip",
+}
+OPENVERSE_TOKEN_ENDPOINT = "https://api.openverse.org/v1/auth_tokens/token/"
 
 
 @dataclass(frozen=True)
@@ -47,16 +55,28 @@ class ProviderError(RuntimeError):
     pass
 
 
-async def _request_json(client: httpx.AsyncClient, url: str, params: dict[str, Any], *, attempts: int = 3) -> dict[str, Any]:
+class ProviderRateLimited(ProviderError):
+    def __init__(self, message: str, retry_after_seconds: int | None = None):
+        super().__init__(message)
+        self.retry_after_seconds = retry_after_seconds
+
+
+async def _request_json(client: httpx.AsyncClient, url: str, params: dict[str, Any], *, headers: dict[str, str] | None = None,
+                        attempts: int = 3) -> dict[str, Any]:
     for attempt in range(attempts):
         try:
-            response = await client.get(url, params=params)
+            response = await client.get(url, params=params, headers=headers)
         except httpx.HTTPError as exc:
             if attempt + 1 == attempts:
                 raise ProviderError("Provider request failed") from exc
             await asyncio.sleep(min(0.25 * (2 ** attempt), 1.0))
             continue
-        if response.status_code == 429 or response.status_code >= 500:
+        if response.status_code == 429:
+            retry_after = _retry_after_seconds(response.headers.get("retry-after"))
+            if retry_after is not None:
+                raise ProviderRateLimited(f"Provider rate limited; retry after {retry_after}s", retry_after)
+            raise ProviderRateLimited("Provider rate limited; retry later")
+        if response.status_code >= 500:
             if attempt + 1 == attempts:
                 raise ProviderError(f"Provider unavailable ({response.status_code})")
             await asyncio.sleep(min(0.25 * (2 ** attempt), 1.0))
@@ -87,24 +107,38 @@ def _accepted(metadata: dict[str, Any]) -> bool:
     return collection_license_decision(metadata.get("license_name", metadata.get("license")), allow_cc_by=False) == "allow"
 
 
+def _retry_after_seconds(value: str | None) -> int | None:
+    raw = (value or "").strip()
+    if raw.isdigit():
+        return max(0, int(raw))
+    try:
+        when = datetime.strptime(raw, "%a, %d %b %Y %H:%M:%S %Z").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return None
+    return max(0, int((when - datetime.now(timezone.utc)).total_seconds()))
+
+
 class WikimediaCommonsAdapter:
     endpoint = "https://commons.wikimedia.org/w/api.php"
 
-    async def search(self, query: str, *, page_size: int = 10, pages: int = 1,
+    async def search(self, query: str, *, page_size: int = 10, pages: int = 1, page_start: int = 1,
                      client: httpx.AsyncClient | None = None) -> list[ProviderAsset]:
         page_size = max(1, min(page_size, MAX_PAGE_SIZE))
         pages = max(1, min(pages, MAX_PAGES))
         own_client = client is None
-        client = client or httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=3.0), follow_redirects=False, headers=DEFAULT_HEADERS)
+        client = client or httpx.AsyncClient(
+            transport=httpx.AsyncHTTPTransport(local_address="0.0.0.0"),
+            timeout=httpx.Timeout(10.0, connect=3.0), follow_redirects=False, headers=DEFAULT_HEADERS)
         assets: list[ProviderAsset] = []
-        continuation: dict[str, Any] = {}
+        page_start = max(1, int(page_start))
         try:
-            for _ in range(pages):
+            for page_index in range(pages):
+                offset = (page_start + page_index - 1) * page_size
                 payload = await _request_json(client, self.endpoint, {
                     "action": "query", "format": "json", "generator": "search",
                     "gsrsearch": query.strip(), "gsrnamespace": 6, "gsrlimit": page_size,
                     "prop": "imageinfo|info", "iiprop": "url|mime|size|extmetadata",
-                    "inprop": "url", "formatversion": 2, **continuation,
+                    "inprop": "url", "formatversion": 2, "gsroffset": offset,
                 })
                 for page in payload.get("query", {}).get("pages", []):
                     info = (page.get("imageinfo") or [{}])[0]
@@ -122,8 +156,111 @@ class WikimediaCommonsAdapter:
                     }
                     if metadata["source_url"] and metadata["image_url"] and _accepted(metadata):
                         assets.append(ProviderAsset(**metadata))
-                continuation = payload.get("continue") or {}
-                if not continuation:
+                if not payload.get("continue"):
+                    break
+        finally:
+            if own_client:
+                await client.aclose()
+        return assets
+
+
+class SmithsonianAdapter:
+    """Opt-in Smithsonian Open Access discovery adapter.
+
+    The API key is sent only to api.si.edu. Media is accepted only when the
+    individual media record explicitly identifies CC0; parent-record rights or
+    generic public-domain text are not sufficient for automation.
+    """
+
+    endpoint = "https://api.si.edu/openaccess/api/v1.0/search"
+    provider = "smithsonian_open_access"
+
+    def __init__(self, *, api_key: str | None = None):
+        self.api_key = (api_key if api_key is not None else os.getenv("SMITHSONIAN_API_KEY", "")).strip()
+        self._cooldown_until = 0.0
+
+    @staticmethod
+    def _media_rows(row: dict[str, Any]) -> list[dict[str, Any]]:
+        online = row.get("online_media") or row.get("onlineMedia") or {}
+        if isinstance(online, list):
+            return [item for item in online if isinstance(item, dict)]
+        if not isinstance(online, dict):
+            return []
+        media = online.get("media") or online.get("resources") or []
+        return [item for item in media if isinstance(item, dict)]
+
+    @staticmethod
+    def _rights(media: dict[str, Any]) -> tuple[str | None, str | None, str | None]:
+        values: list[Any] = []
+        for key in ("rights", "usage", "usage_rights", "license", "license_url"):
+            value = media.get(key)
+            if value:
+                values.extend(value if isinstance(value, list) else [value])
+        for value in values:
+            text = str(value).strip()
+            if "cc0" in text.casefold() or "creative commons zero" in text.casefold():
+                url = text if text.startswith(("http://", "https://")) else "https://creativecommons.org/publicdomain/zero/1.0/"
+                return "cc0", url, text
+        return None, None, None
+
+    @classmethod
+    def _asset_from_row(cls, row: dict[str, Any]) -> ProviderAsset | None:
+        for media in cls._media_rows(row):
+            license_name, license_url, rights_statement = cls._rights(media)
+            if license_name != "cc0":
+                continue
+            image_url = _text(media.get("content") or media.get("url") or media.get("download_url"))
+            source_id = _text(row.get("id") or row.get("unit_code") or row.get("object_id"))
+            source_url = _text(row.get("url") or row.get("record_link"))
+            if not source_id or not source_url or not image_url or not license_url:
+                continue
+            mime = str(media.get("type") or media.get("mime") or "").casefold()
+            if mime and not mime.startswith("image/"):
+                continue
+            return ProviderAsset(
+                provider=cls.provider, source_id=source_id, source_url=source_url,
+                image_url=image_url, creator=_text(media.get("creator") or row.get("creator")),
+                license_name=license_name, license_version="1.0", license_url=license_url,
+                attribution=_text(media.get("credit") or row.get("credit")),
+                metadata_snapshot={"record": row, "media": media, "rights_statement": rights_statement},
+            )
+        return None
+
+    async def search(self, query: str, *, page_size: int = 10, pages: int = 1, page_start: int = 1,
+                     client: httpx.AsyncClient | None = None) -> list[ProviderAsset]:
+        if not self.api_key:
+            raise ProviderError("Smithsonian credentials are not configured")
+        if time.monotonic() < self._cooldown_until:
+            remaining = max(1, int(self._cooldown_until - time.monotonic()))
+            raise ProviderRateLimited(f"Smithsonian rate limited; retry after {remaining}s", remaining)
+        page_size = max(1, min(page_size, MAX_PAGE_SIZE))
+        pages = max(1, min(pages, MAX_PAGES))
+        own_client = client is None
+        client = client or httpx.AsyncClient(
+            transport=httpx.AsyncHTTPTransport(local_address="0.0.0.0"),
+            timeout=httpx.Timeout(10.0, connect=3.0), follow_redirects=False, headers=DEFAULT_HEADERS)
+        assets: list[ProviderAsset] = []
+        try:
+            first = max(0, int(page_start) - 1)
+            for page in range(first, first + pages):
+                try:
+                    payload = await _request_json(client, self.endpoint, {
+                        "q": query.strip(), "start": page * page_size, "rows": page_size,
+                    }, headers={"X-Api-Key": self.api_key})
+                except ProviderRateLimited as exc:
+                    if exc.retry_after_seconds:
+                        self._cooldown_until = time.monotonic() + exc.retry_after_seconds
+                    raise
+                response = payload.get("response") if isinstance(payload.get("response"), dict) else payload
+                rows = response.get("rows", []) if isinstance(response, dict) else []
+                if not isinstance(rows, list):
+                    raise ProviderError("Smithsonian returned an unexpected response")
+                for row in rows:
+                    if isinstance(row, dict):
+                        asset = self._asset_from_row(row)
+                        if asset is not None and _accepted(asset.as_metadata()):
+                            assets.append(asset)
+                if len(rows) < page_size:
                     break
         finally:
             if own_client:
@@ -134,19 +271,87 @@ class WikimediaCommonsAdapter:
 class OpenverseAdapter:
     endpoint = "https://api.openverse.org/v1/images/"
 
-    async def search(self, query: str, *, page_size: int = 10, pages: int = 1,
+    def __init__(self, *, client_id: str | None = None, client_secret: str | None = None):
+        self.client_id = (client_id if client_id is not None else os.getenv("OPENVERSE_CLIENT_ID", "")).strip()
+        self.client_secret = (client_secret if client_secret is not None else os.getenv("OPENVERSE_CLIENT_SECRET", "")).strip()
+        self._access_token: str | None = None
+        self._token_expires_at = 0.0
+        self._cooldown_until = 0.0
+        self._token_lock: asyncio.Lock | None = None
+
+    async def _headers(self, client: Any) -> dict[str, str]:
+        headers = dict(DEFAULT_HEADERS)
+        if not self.client_id and not self.client_secret:
+            return headers
+        if not self.client_id or not self.client_secret:
+            raise ProviderError("Openverse credentials are incomplete")
+        now = time.monotonic()
+        if self._access_token and now < self._token_expires_at:
+            headers["Authorization"] = f"Bearer {self._access_token}"
+            return headers
+        if self._token_lock is None:
+            self._token_lock = asyncio.Lock()
+        async with self._token_lock:
+            now = time.monotonic()
+            if not self._access_token or now >= self._token_expires_at:
+                transport_client = getattr(client, "client", client)
+                try:
+                    response = await transport_client.post(
+                        OPENVERSE_TOKEN_ENDPOINT,
+                        data={"client_id": self.client_id, "client_secret": self.client_secret,
+                              "grant_type": "client_credentials"},
+                        headers={"Accept": "application/json", "Content-Type": "application/x-www-form-urlencoded"},
+                    )
+                except httpx.HTTPError as exc:
+                    raise ProviderError("Openverse authentication request failed") from exc
+                if response.status_code == 429:
+                    retry_after = response.headers.get("retry-after", "").strip()
+                    seconds = int(retry_after) if retry_after.isdigit() else None
+                    raise ProviderRateLimited("Openverse authentication rate limited", seconds)
+                if response.status_code >= 400:
+                    raise ProviderError("Openverse authentication rejected")
+                try:
+                    payload = response.json()
+                except ValueError as exc:
+                    raise ProviderError("Openverse authentication returned invalid data") from exc
+                token = payload.get("access_token") if isinstance(payload, dict) else None
+                if not isinstance(token, str) or not token:
+                    raise ProviderError("Openverse authentication returned no token")
+                expires_in = payload.get("expires_in", 300) if isinstance(payload, dict) else 300
+                try:
+                    lifetime = max(60, int(expires_in))
+                except (TypeError, ValueError):
+                    lifetime = 300
+                self._access_token = token
+                self._token_expires_at = time.monotonic() + max(1, lifetime - 60)
+            headers["Authorization"] = f"Bearer {self._access_token}"
+        return headers
+
+    async def search(self, query: str, *, page_size: int = 10, pages: int = 1, page_start: int = 1,
                      client: httpx.AsyncClient | None = None) -> list[ProviderAsset]:
         page_size = max(1, min(page_size, MAX_PAGE_SIZE))
         pages = max(1, min(pages, MAX_PAGES))
         own_client = client is None
-        client = client or httpx.AsyncClient(timeout=httpx.Timeout(10.0, connect=3.0), follow_redirects=False, headers=DEFAULT_HEADERS)
+        client = client or httpx.AsyncClient(
+            transport=httpx.AsyncHTTPTransport(local_address="0.0.0.0"),
+            timeout=httpx.Timeout(10.0, connect=3.0), follow_redirects=False, headers=DEFAULT_HEADERS)
         assets: list[ProviderAsset] = []
         try:
-            for page in range(1, pages + 1):
-                payload = await _request_json(client, self.endpoint, {
-                    "q": query.strip(), "page": page, "page_size": page_size,
-                    "license": "cc0,pdm",
-                })
+            if time.monotonic() < self._cooldown_until:
+                remaining = max(1, int(self._cooldown_until - time.monotonic()))
+                raise ProviderRateLimited(f"Provider rate limited; retry after {remaining}s", remaining)
+            request_headers = await self._headers(client)
+            first_page = max(1, int(page_start))
+            for page in range(first_page, first_page + pages):
+                try:
+                    payload = await _request_json(client, self.endpoint, {
+                        "q": query.strip(), "page": page, "page_size": page_size,
+                        "license": "cc0,pdm",
+                    }, headers=request_headers)
+                except ProviderRateLimited as exc:
+                    if exc.retry_after_seconds:
+                        self._cooldown_until = time.monotonic() + exc.retry_after_seconds
+                    raise
                 for item in payload.get("results", []):
                     if not isinstance(item, dict):
                         continue

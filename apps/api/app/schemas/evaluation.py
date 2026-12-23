@@ -10,11 +10,14 @@ class EvaluationModelResponse(BaseModel):
     model: str
     status: str = "evaluated"
     accuracy: float | None = None
-    precision: float | None = None
-    recall: float | None = None
+    macro_precision: float | None = None
+    macro_recall: float | None = None
+    weighted_precision: float | None = None
+    weighted_recall: float | None = None
     macro_f1: float | None = None
     weighted_f1: float | None = None
     latency_ms: float | None = None
+    end_to_end_latency_ms: float | None = None
     duration_seconds: float | None = None
     total_params: int | None = None
     trainable_params: int | None = None

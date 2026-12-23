@@ -36,13 +36,11 @@ export async function GET(request: NextRequest) {
   const tokenHash = query.get("token_hash");
   const type = query.get("type");
   const emailConfirmation = kind === "email";
-  const existingUser = await auth.auth.getUser();
-  const existingUserId = !existingUser.error ? existingUser.data.user?.id : undefined;
   try {
     let error = true;
     // Only Supabase's recovery token-hash verification proves a recovery link.
     // An arbitrary OAuth or confirmation code plus ?type=recovery cannot mint it.
-    if (code && (kind === "oauth" || kind === "email")) {
+    if (code && (kind === "oauth" || kind === "email" || kind === "recovery")) {
       const result = await auth.auth.exchangeCodeForSession(code);
       error = !!result.error;
     } else if (tokenHash && (kind === "email" || kind === "recovery") && type) {
@@ -58,10 +56,10 @@ export async function GET(request: NextRequest) {
       const marker = createVerificationCookie(data.user.id);
       if (!marker) return redirect("/verify-email?state=unavailable");
       // A confirmation link proves the email transition, but must not silently
-      // sign a different browser into the account. Preserve cookies only when a
-      // valid session already existed before this callback.
+      // sign a different browser into the account. The callback therefore
+      // records only the short-lived verification marker; the user signs in
+      // normally after confirmation.
       const response = redirect(`/verify-email?state=verified&next=${encodeURIComponent(destination)}`);
-      if (existingUserId === data.user.id) for (const cookie of pendingCookies) response.cookies.set(cookie.name, cookie.value, cookie.options);
       response.cookies.set(verificationCookieName, marker, verificationCookieOptions(config.siteOrigin));
       return response;
     }

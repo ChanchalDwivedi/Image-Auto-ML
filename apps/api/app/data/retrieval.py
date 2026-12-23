@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import asyncio
 import uuid
 from dataclasses import asdict, dataclass
 from io import BytesIO
@@ -21,7 +22,12 @@ from app.data.ssrf import safe_resolve, sha256_hex, validate_remote_url, validat
 MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024
 MAX_PIXELS = 25_000_000
 MAX_REDIRECTS = 3
-DEFAULT_HEADERS = {"User-Agent": "CLASVIORA-AI-dataset-demo/0.1", "Accept": "image/avif,image/webp,image/apng,image/jpeg,image/png,image/*;q=0.8"}
+IMAGE_FETCH_ATTEMPTS = 3
+DEFAULT_HEADERS = {
+    "User-Agent": "CLASVIORA-AI-dataset-engine/0.3 (+https://github.com/ChanchalDwivedi/Image-Auto-ML)",
+    "Accept": "image/avif,image/webp,image/apng,image/jpeg,image/png,image/*;q=0.8",
+    "Accept-Encoding": "gzip",
+}
 Image.MAX_IMAGE_PIXELS = MAX_PIXELS
 ImageFile.LOAD_TRUNCATED_IMAGES = False
 
@@ -42,10 +48,20 @@ async def _fetch_once(client: httpx.AsyncClient, url: str) -> tuple[bytes | None
     if not host:
         raise ValueError("Image URL has no host")
     validate_resolved_addresses(safe_resolve(host))
-    try:
-        response = await client.get(validated, follow_redirects=False)
-    except httpx.HTTPError as exc:
-        raise ValueError("Image retrieval failed") from exc
+    for attempt in range(IMAGE_FETCH_ATTEMPTS):
+        try:
+            response = await client.get(validated, follow_redirects=False)
+        except httpx.HTTPError as exc:
+            if attempt + 1 == IMAGE_FETCH_ATTEMPTS:
+                raise ValueError("Image retrieval failed") from exc
+            await asyncio.sleep(min(0.25 * (2 ** attempt), 1.0))
+            continue
+        if response.status_code == 429 or response.status_code >= 500:
+            if attempt + 1 == IMAGE_FETCH_ATTEMPTS:
+                raise ValueError("Image provider rejected the image request")
+            await asyncio.sleep(min(0.25 * (2 ** attempt), 1.0))
+            continue
+        break
     if 300 <= response.status_code < 400:
         location = response.headers.get("location")
         if not location:

@@ -15,6 +15,7 @@ class Settings(BaseModel):
 
     supabase_url: str | None = None
     supabase_publishable_key: str | None = None
+    supabase_service_role_key: str | None = None
     database_url: str | None = None
     jwt_audience: str = Field(default="authenticated", min_length=1)
     allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1", "testserver")
@@ -99,6 +100,7 @@ def get_settings() -> Settings:
     return Settings(
         supabase_url=os.getenv("SUPABASE_URL"),
         supabase_publishable_key=os.getenv("SUPABASE_PUBLISHABLE_KEY"),
+        supabase_service_role_key=os.getenv("SUPABASE_SERVICE_ROLE_KEY"),
         database_url=os.getenv("DATABASE_URL"),
         jwt_audience=os.getenv("SUPABASE_JWT_AUDIENCE", "authenticated"),
         allowed_hosts=tuple(host.strip() for host in os.getenv("API_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(",")),

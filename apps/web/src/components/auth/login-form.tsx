@@ -2,11 +2,9 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useForm } from "react-hook-form";
 import { z } from "zod";
-import { browserAuth } from "@/lib/auth/browser";
 import { publicAuthConfig } from "@/lib/auth/config";
 import { safeNextPath } from "@/lib/auth/redirect";
 import { loginSchema } from "@/lib/auth/validation";
@@ -18,7 +16,6 @@ type Fields = z.infer<typeof loginSchema>;
 
 export function LoginForm({ next }: { next: string }) {
   const config = publicAuthConfig();
-  const router = useRouter();
   const [error, setError] = useState(false);
   const [pending, setPending] = useState(false);
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<Fields>({
@@ -27,23 +24,25 @@ export function LoginForm({ next }: { next: string }) {
 
   async function submit(values: Fields) {
     if (pending) return;
-    const auth = browserAuth();
-    if (!auth) return;
+    if (!config) return;
     setPending(true);
     setError(false);
     try {
-      const { error: authError } = await auth.auth.signInWithPassword(values);
-      if (authError) { setError(true); return; }
-      const { data, error: userError } = await auth.auth.getUser();
-      if (userError || !data.user?.email_confirmed_at) {
-        await auth.auth.signOut({ scope: "local" });
+      const response = await fetch("/api/auth/login", {
+        method: "POST", headers: { "Content-Type": "application/json" },
+        credentials: "same-origin", body: JSON.stringify(values), cache: "no-store",
+      });
+      if (response.status === 403) {
         try { sessionStorage.setItem("image-automl-pending-email", values.email); } catch { /* Optional display only. */ }
-        router.push("/verify-email");
+        window.location.assign("/verify-email");
         return;
       }
+      if (!response.ok) { setError(true); return; }
       window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Login success", priority: 4, durationMs: 3200 } }));
-      router.replace(safeNextPath(next));
-      router.refresh();
+      // Force a fresh server request after the SSR auth cookies are written.
+      // A client transition here could render the dashboard with the pre-login
+      // request cookie and trigger the protected-route redirect loop.
+      window.location.assign(safeNextPath(next));
     } catch {
       setError(true);
     } finally { setPending(false); }

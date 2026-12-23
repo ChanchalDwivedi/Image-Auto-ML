@@ -78,6 +78,22 @@ def create_or_get_job(settings: Settings, user_id: UUID, project_id: UUID, idemp
             FROM public.processing_jobs
             WHERE project_id = :project_id AND idempotency_key = :idempotency_key
         """), {"project_id": project_id, "idempotency_key": idempotency_key}).mappings().one_or_none()
+        if existing is None and allow_terminal_retry:
+            # The explicit retry control is allowed to reuse the latest
+            # terminal attempt even though its delivery key is different.
+            # This preserves the job's durable event history and checkpoint
+            # scope; retraining uses a separate admission path and remains a
+            # distinct run.
+            existing = connection.execute(text("""
+                SELECT id, project_id, status, stage, completed_count, total_count, activity,
+                       CASE WHEN started_at IS NULL THEN NULL ELSE EXTRACT(EPOCH FROM (COALESCE(finished_at, now()) - started_at))::int END AS elapsed_seconds,
+                       started_at, finished_at, heartbeat_at,
+                       attempt, error_code, error_message, created_at, updated_at
+                       , metrics, dataset_manifest_path
+                FROM public.processing_jobs
+                WHERE project_id = :project_id AND status IN ('failed', 'cancelled')
+                ORDER BY created_at DESC, id DESC LIMIT 1
+            """), {"project_id": project_id}).mappings().one_or_none()
         if existing:
             if allow_terminal_retry and existing["status"] in {"failed", "cancelled"}:
                 # A retry reuses the idempotent retry row instead of creating an
@@ -172,7 +188,6 @@ def create_retraining_job(settings: Settings, user_id: UUID, project_id: UUID,
         project = connection.execute(text("""
             SELECT id, status FROM public.projects
             WHERE id = :project_id AND owner_id = :user_id AND deleted_at IS NULL
-              AND status IN ('completed', 'failed', 'cancelled')
             FOR UPDATE
         """), {"project_id": project_id, "user_id": user_id}).mappings().one_or_none()
         if project is None:
@@ -191,6 +206,9 @@ def create_retraining_job(settings: Settings, user_id: UUID, project_id: UUID,
             result["_existing"] = True
             return result
 
+        if project["status"] not in {"completed", "failed", "cancelled"}:
+            raise HTTPException(status_code=404, detail="Project is not available for retraining")
+
         active = connection.execute(text("""
             SELECT id FROM public.processing_jobs
             WHERE project_id = :project_id AND status IN ('queued', 'processing')
@@ -206,6 +224,23 @@ def create_retraining_job(settings: Settings, user_id: UUID, project_id: UUID,
         """), {"project_id": project_id}).scalar_one_or_none()
         if not snapshot:
             raise HTTPException(status_code=409, detail="No prior processing configuration is available for retraining")
+
+        # A retained dataset is reusable only while its evaluation retention
+        # window is valid. Once it expires, retraining must re-enter the
+        # approved collection path instead of silently reusing a deleted
+        # manifest or a test-only fixture path.
+        dataset_expired = connection.execute(text("""
+            SELECT EXISTS (
+                SELECT 1 FROM public.evaluation_runs
+                WHERE project_id = :project_id
+                  AND retention_expires_at IS NOT NULL
+                  AND retention_expires_at <= now()
+            )
+        """), {"project_id": project_id}).scalar_one()
+        snapshot = dict(snapshot)
+        if dataset_expired:
+            snapshot.pop("fixture_manifest_path", None)
+            snapshot["dataset_recollection_required"] = True
 
         row = connection.execute(text("""
             INSERT INTO public.processing_jobs

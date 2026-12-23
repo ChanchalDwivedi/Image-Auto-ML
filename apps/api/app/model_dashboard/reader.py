@@ -38,7 +38,7 @@ def read_model_dashboard(settings: Settings, user_id: UUID, *, project_id: UUID,
             WHERE run_id = :run_id AND architecture = :architecture ORDER BY class_label
         """), {"run_id": run_id, "architecture": architecture}).mappings().all()
         confusion = connection.execute(text("""
-            SELECT matrix, normalized_matrix FROM public.evaluation_confusion
+            SELECT matrix, normalized_matrix, labels FROM public.evaluation_confusion
             WHERE run_id = :run_id AND architecture = :architecture
         """), {"run_id": run_id, "architecture": architecture}).mappings().one_or_none()
         recommendation = connection.execute(text("""

@@ -50,6 +50,9 @@
 .app-toolbar input { min-width: 190px; }
 .app-toolbar button, .app-button { min-height: 40px; align-self: end; padding: 8px 13px; border: 1px solid var(--border); border-radius: 8px; color: var(--foreground); background: var(--surface); font-weight: 700; cursor: pointer; }
 .app-button-primary { border-color: var(--brand); background: var(--brand); color: white; }
+.app-button-danger { border-color: #be123c; background: #be123c; color: white; }
+.app-button-danger:hover { border-color: #9f1239; background: #9f1239; }
+.app-button:disabled { opacity: .55; cursor: not-allowed; }
 .app-pagination { display: flex; align-items: center; justify-content: end; gap: 10px; margin-top: 18px; font-size: .84rem; }
 .app-pagination button:disabled { opacity: .45; cursor: not-allowed; }
 .app-state { padding: 24px; border: 1px dashed var(--border); border-radius: 10px; background: var(--surface); color: var(--muted); }

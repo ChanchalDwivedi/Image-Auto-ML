@@ -27,6 +27,13 @@ def get_engine(url: str) -> Engine:
     return create_engine(url, pool_pre_ping=True, pool_size=2, max_overflow=2)
 
 
+def dispose_engine(url: str) -> None:
+    """Close pooled connections for one process without widening the pool."""
+    engine = get_engine(url)
+    engine.dispose()
+    get_engine.cache_clear()
+
+
 @contextmanager
 def user_connection(settings: Settings, user_id: UUID, *, write: bool = False) -> Iterator[Connection]:
     """Bind the verified subject for one transaction under a constrained DB role."""

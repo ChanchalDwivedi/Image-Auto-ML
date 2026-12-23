@@ -1,6 +1,7 @@
 """Lifecycle route validation, ownership dependency, and retraining admission."""
 
 from datetime import datetime, timezone
+import json
 import os
 from uuid import UUID
 from uuid import uuid4
@@ -14,7 +15,8 @@ from app.core.auth import VerifiedIdentity, require_identity
 from app.core.config import Settings, get_settings
 from app.main import app
 from app.core.lifecycle import expiry_status, reconcile_stale_job, rename_project, request_deletion, run_history
-from app.core.processing import create_retraining_job, request_transition
+from app.core.processing import create_or_get_job, create_retraining_job, request_transition
+from app.core.wizard_data import _fingerprint
 
 USER = UUID("11111111-1111-4111-8111-111111111111")
 PROJECT = UUID("aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa")
@@ -184,6 +186,91 @@ def test_disposable_postgres_retraining_preserves_history_and_queues_new_job():
                 "SELECT count(*) FROM public.processing_jobs WHERE project_id = :id"), {"id": project_id}).scalar_one()
         assert project_status == "queued"
         assert job_count == 2
+    finally:
+        with engine.begin() as connection:
+            connection.execute(text("DELETE FROM auth.users WHERE id = :owner"), {"owner": owner})
+        engine.dispose()
+
+
+def test_disposable_processing_retry_reuses_terminal_job_history():
+    url = os.getenv("TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("Set TEST_DATABASE_URL to a disposable migrated Postgres database")
+    settings = Settings(database_url=url)
+    owner, project_id, job_id = uuid4(), uuid4(), uuid4()
+    classes = [{"name": "cat", "description": "cat"}, {"name": "dog", "description": "dog"}]
+    analysis = {
+        "feasibility": "green", "summary": "Controlled retry admission for a valid fixture project.", "single_label_feasible": True,
+        "classes": [
+            {"class_index": 0, "normalized_label": "cat", "visual_criteria": ["cat"], "search_queries": ["cat"], "negative_queries": [], "acquisition_difficulty": "low", "complexity": "simple", "target_images_min": 100, "target_images_max": 150},
+            {"class_index": 1, "normalized_label": "dog", "visual_criteria": ["dog"], "search_queries": ["dog"], "negative_queries": [], "acquisition_difficulty": "low", "complexity": "simple", "target_images_min": 100, "target_images_max": 150},
+        ], "issues": [], "recommendations": [{"architecture": "MobileNetV3-Large", "reason": "Controlled retry verification"}],
+    }
+    engine = create_engine(os.getenv("TEST_DATABASE_ADMIN_URL", url))
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO auth.users (id, raw_user_meta_data) VALUES (:owner, '{}'::jsonb)"), {"owner": owner})
+        connection.execute(text("""
+            INSERT INTO public.projects (id, owner_id, name, status, selected_architectures)
+            VALUES (:id, :owner, 'Retry project', 'cancelled', ARRAY['MobileNetV3-Large']::text[])
+        """), {"id": project_id, "owner": owner})
+        for position, item in enumerate(classes):
+            connection.execute(text("INSERT INTO public.project_classes (project_id, position, name, description) VALUES (:project_id, :position, :name, :description)"), {"project_id": project_id, "position": position, **item})
+        connection.execute(text("""
+            INSERT INTO public.project_analyses (project_id, input_version, fingerprint, model, result, confirmed_at)
+            VALUES (:project_id, 1, :fingerprint, 'gemini-structured', CAST(:result AS jsonb), now())
+        """), {"project_id": project_id, "fingerprint": _fingerprint("Retry project", classes), "result": json.dumps(analysis)})
+        connection.execute(text("""
+            INSERT INTO public.processing_jobs (id, project_id, idempotency_key, status, stage, attempt, input_snapshot)
+            VALUES (:id, :project_id, 'original-delivery', 'cancelled', 'cancelled', 1, '{"classes": []}'::jsonb)
+        """), {"id": job_id, "project_id": project_id})
+    try:
+        retried = create_or_get_job(settings, owner, project_id, "retry-delivery", allow_terminal_retry=True)
+        assert retried["id"] == job_id and retried["status"] == "queued" and retried["_existing"] is False
+        with engine.connect() as connection:
+            rows = connection.execute(text("SELECT count(*) FROM public.processing_jobs WHERE project_id=:id"), {"id": project_id}).scalar_one()
+        assert rows == 1
+    finally:
+        with engine.begin() as connection:
+            connection.execute(text("DELETE FROM auth.users WHERE id=:owner"), {"owner": owner})
+        engine.dispose()
+
+
+def test_disposable_retraining_marks_expired_dataset_for_recollection():
+    url = os.getenv("TEST_DATABASE_URL")
+    if not url:
+        pytest.skip("Set TEST_DATABASE_URL to a disposable migrated Postgres database")
+    settings = Settings(database_url=url)
+    owner, project_id, original_job, run_id = uuid4(), uuid4(), uuid4(), uuid4()
+    engine = create_engine(os.getenv("TEST_DATABASE_ADMIN_URL", url))
+    with engine.begin() as connection:
+        connection.execute(text("INSERT INTO auth.users (id, raw_user_meta_data) VALUES (:owner, '{}'::jsonb)"), {"owner": owner})
+        connection.execute(text("""
+            INSERT INTO public.projects (id, owner_id, name, status, selected_architectures)
+            VALUES (:id, :owner, 'Expired dataset project', 'completed', ARRAY['MobileNetV3-Large']::text[])
+        """), {"id": project_id, "owner": owner})
+        connection.execute(text("""
+            INSERT INTO public.processing_jobs
+              (id, project_id, idempotency_key, status, stage, input_snapshot, finished_at)
+            VALUES (:id, :project_id, 'original-expired', 'completed', 'completed',
+                    CAST(:snapshot AS jsonb), now())
+        """), {"id": original_job, "project_id": project_id,
+               "snapshot": '{"classes":[{"name":"cat"},{"name":"dog"}],"architectures":["MobileNetV3-Large"],"fixture_manifest_path":"private/fixture.json"}'})
+        connection.execute(text("""
+            INSERT INTO public.evaluation_runs
+              (id, project_id, job_id, dataset_id, status, test_size, split_fingerprint,
+               preprocessing, hardware, dataset_stats, training_history, started_at,
+               finished_at, retention_expires_at)
+            VALUES (:id, :project_id, :job_id, 'expired-dataset', 'completed', 2,
+                    'expired-split', '{}'::jsonb, '{}'::jsonb, '{}'::jsonb, '[]'::jsonb,
+                    now() - interval '40 days', now() - interval '40 days', now() - interval '1 day')
+        """), {"id": run_id, "project_id": project_id, "job_id": original_job})
+    try:
+        created = create_retraining_job(settings, owner, project_id, "recollect-expired-once")
+        assert created["status"] == "queued"
+        with engine.connect() as connection:
+            snapshot = connection.execute(text("SELECT input_snapshot FROM public.processing_jobs WHERE id=:id"), {"id": created["id"]}).scalar_one()
+        assert snapshot["dataset_recollection_required"] is True
+        assert "fixture_manifest_path" not in snapshot
     finally:
         with engine.begin() as connection:
             connection.execute(text("DELETE FROM auth.users WHERE id = :owner"), {"owner": owner})

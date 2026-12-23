@@ -15,6 +15,7 @@ from app.api.v1.preferences import router as preferences_router
 from app.api.v1.notifications import router as notifications_router
 from app.api.v1.admin import router as admin_router
 from app.api.v1.assistant import router as assistant_router
+from app.api.v1.account import router as account_router
 from app.core.config import get_settings
 
 
@@ -32,6 +33,7 @@ app.include_router(preferences_router)
 app.include_router(notifications_router)
 app.include_router(admin_router)
 app.include_router(assistant_router)
+app.include_router(account_router)
 
 
 @app.middleware("http")

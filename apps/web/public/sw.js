@@ -1,4 +1,4 @@
-const CACHE = "image-automl-shell-v3";
+const CACHE = "image-automl-shell-v4";
 const SHELL = ["/", "/offline"];
 const PUBLIC_PAGES = new Set(["/", "/contact", "/docs", "/privacy", "/terms", "/cookies", "/offline"]);
 
@@ -36,8 +36,21 @@ self.addEventListener("notificationclick", (event) => {
 self.addEventListener("fetch", (event) => {
   const request = event.request;
   const url = new URL(request.url);
-  const publicAsset = url.pathname.startsWith("/_next/static/") || PUBLIC_PAGES.has(url.pathname);
-  if (request.method !== "GET" || url.origin !== self.location.origin || !publicAsset || url.pathname.startsWith("/dashboard") || url.pathname.startsWith("/auth/") || request.headers.has("authorization")) return;
+  // Next development bundles are content-addressed during a running dev
+  // session but are not safe to persist in the shell cache. A stale bundle can
+  // prevent hydrated controls and auth changes from reaching the page.
+  const nextBundle = url.pathname.startsWith("/_next/");
+  const publicAsset = PUBLIC_PAGES.has(url.pathname);
+  if (request.method !== "GET" || url.origin !== self.location.origin || request.headers.has("authorization")) return;
+  if (nextBundle) return;
+  // Private dashboard HTML is never cached. When a user is already offline,
+  // return the existing public shell instead of exposing a browser error page;
+  // the shell contains no account data and is already in the public cache.
+  if (request.mode === "navigate" && (url.pathname.startsWith("/dashboard") || url.pathname.startsWith("/auth/"))) {
+    event.respondWith(fetch(request).catch(() => caches.match("/offline")));
+    return;
+  }
+  if (!publicAsset || url.pathname.startsWith("/dashboard") || url.pathname.startsWith("/auth/")) return;
   event.respondWith(fetch(request).then((response) => {
     const cacheControl = response.headers.get("cache-control") ?? "";
     if (response.ok && !cacheControl.includes("private") && !cacheControl.includes("no-store")) {

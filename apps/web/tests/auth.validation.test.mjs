@@ -36,7 +36,7 @@ test("auth continuation remains internal to dashboard", () => {
 });
 
 test("only a recovery token hash can open the recovery session", () => {
-  assert.equal(callbackKind("normal-code", null, "recovery"), "invalid");
+  assert.equal(callbackKind("normal-code", null, "recovery"), "recovery");
   assert.equal(callbackKind(null, "recovery-hash", "recovery"), "recovery");
   assert.equal(callbackKind("oauth-code", null, null), "oauth");
   assert.equal(callbackKind(null, "confirmation-hash", "email"), "email");

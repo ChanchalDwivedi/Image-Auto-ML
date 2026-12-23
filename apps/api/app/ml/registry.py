@@ -58,7 +58,17 @@ def build_model(architecture_id: str, class_count: int, *, pretrained: bool = Tr
         state = checkpoint.get("state_dict", checkpoint) if isinstance(checkpoint, dict) else checkpoint
         if not isinstance(state, dict):
             raise RuntimeError("Pretrained checkpoint does not contain a state dictionary")
-        model.load_state_dict(state, strict=True)
+        try:
+            model.load_state_dict(state, strict=True)
+        except RuntimeError:
+            # A verified prior classifier may have a different class count. In
+            # that case retain only shape-compatible backbone weights; the
+            # classification head is replaced below for the current project.
+            compatible = {key: value for key, value in state.items()
+                          if key in model.state_dict() and tuple(value.shape) == tuple(model.state_dict()[key].shape)}
+            if not compatible:
+                raise RuntimeError("Pretrained checkpoint is incompatible with this architecture") from None
+            model.load_state_dict(compatible, strict=False)
     if architecture_id == "ResNet50":
         model.fc = nn.Linear(model.fc.in_features, class_count)
     elif architecture_id == "MobileNetV3-Large":
