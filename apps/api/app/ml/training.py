@@ -242,8 +242,6 @@ def train_model_from_manifest(*, manifest_path: str | Path, root: str | Path,
         entry = {"epoch": float(epoch), "train_loss": train_loss, "train_accuracy": train_accuracy,
                  "validation_loss": validation_loss, "validation_accuracy": validation_accuracy}
         history.append(entry)
-        if update:
-            update("training_epoch", f"{architecture} epoch {epoch} completed", entry)
         if validation_loss < best_loss:
             best_loss, best_epoch, stale = validation_loss, epoch, 0
             best_state = {key: value.detach().cpu().clone() for key, value in model.state_dict().items()}
@@ -256,6 +254,11 @@ def train_model_from_manifest(*, manifest_path: str | Path, root: str | Path,
             stale += 1
             if stale >= config.patience:
                 break
+        if update:
+            # Emit progress only after the epoch's checkpoint boundary. A
+            # cancellation arriving on this event must never lose the latest
+            # compatible checkpoint needed for an explicit retry.
+            update("training_epoch", f"{architecture} epoch {epoch} completed", {**entry, "architecture": architecture})
     if best_state is None:
         raise RuntimeError("training completed without a validation checkpoint")
     if not checkpoint_path.exists():

@@ -1,12 +1,10 @@
 "use client";
 
 import { useState } from "react";
-import { useRouter } from "next/navigation";
 import { browserAuth, clearPrivateBrowserCaches } from "@/lib/auth/browser";
 import { AuthMessage } from "./auth-shell";
 
 export function LogoutButton() {
-  const router = useRouter();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState(false);
 
@@ -20,8 +18,7 @@ export function LogoutButton() {
       await clearPrivateBrowserCaches();
       try { sessionStorage.removeItem("image-automl-pending-email"); } catch { /* Optional state. */ }
       if (authError) { setError(true); return; }
-      router.replace("/login");
-      router.refresh();
+      window.location.assign("/login");
     } catch {
       setError(true);
     } finally {

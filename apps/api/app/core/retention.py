@@ -95,13 +95,20 @@ def run_database_cleanup(database_url: str, *, storage_root: Path, now: datetime
         """), {"now": current, "limit": batch_limit})
         counts["chat_sessions"] = deleted.rowcount or 0
         artifacts = connection.execute(text("""
-            SELECT id, storage_path FROM public.model_artifacts
+            SELECT id, project_id, storage_path FROM public.model_artifacts
             WHERE status = 'ready' AND expires_at IS NOT NULL AND expires_at <= :now
             ORDER BY expires_at LIMIT :limit FOR UPDATE SKIP LOCKED
         """), {"now": current, "limit": batch_limit}).mappings().all()
         for row in artifacts:
             if row["storage_path"]:
                 delete_private_file(storage_root, str(row["storage_path"]))
+            # Bind the exact locked artifact to the existing worker update
+            # policy. Scheduled cleanup has no processing job, so its synthetic
+            # job scope is the artifact row itself and cannot affect another row.
+            connection.execute(text("SELECT set_config('app.worker_project_id', :project_id, true)"),
+                               {"project_id": str(row["project_id"])})
+            connection.execute(text("SELECT set_config('app.worker_job_id', :artifact_id, true)"),
+                               {"artifact_id": str(row["id"])})
             connection.execute(text("UPDATE public.model_artifacts SET status = 'expired', storage_path = NULL, updated_at = :now WHERE id = :id AND status = 'ready'"),
                                {"now": current, "id": row["id"]})
             counts["artifacts"] += 1

@@ -27,6 +27,10 @@ function allowedPath(parts: string[], method: string): string | null {
     && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "models"
     && parts[4].length > 0 && /^[0-9a-fA-F-]{36}$/.test(parts[5]) && parts[6] === "predict";
   if (method === "POST" && predictionPath) return `/api/${path}`;
+  const feedbackPath = parts.length === 4
+    && parts[0] === "v1" && parts[1] === "predictions"
+    && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "feedback";
+  if (method === "POST" && feedbackPath) return `/api/${path}`;
   // Export and report reads are intentionally explicit: downloads must never
   // turn this proxy into a general-purpose API forwarder.
   const modelExportPath = parts.length === 8
@@ -39,6 +43,15 @@ function allowedPath(parts: string[], method: string): string | null {
     && /^[0-9a-fA-F-]{36}$/.test(parts[6])
     && ["status", "download"].includes(parts[7]);
   if (method === "GET" && modelExportPath) return `/api/${path}`;
+  const modelExportCreatePath = parts.length === 7
+    && parts[0] === "v1"
+    && parts[1] === "projects"
+    && /^[0-9a-fA-F-]{36}$/.test(parts[2])
+    && parts[3] === "models"
+    && parts[4].length > 0
+    && /^[0-9a-fA-F-]{36}$/.test(parts[5])
+    && parts[6] === "exports";
+  if (method === "POST" && modelExportCreatePath) return `/api/${path}`;
   const reportPath = parts.length === 6
     && parts[0] === "v1"
     && parts[1] === "projects"
@@ -47,6 +60,10 @@ function allowedPath(parts: string[], method: string): string | null {
     && ["dashboard", "dataset", "evaluation"].includes(parts[4])
     && ["status", "download"].includes(parts[5]);
   if (method === "GET" && reportPath) return `/api/${path}`;
+  const reportCreatePath = parts.length === 5
+    && parts[0] === "v1" && parts[1] === "projects" && /^[0-9a-fA-F-]{36}$/.test(parts[2])
+    && parts[3] === "reports" && ["comparison", "dataset", "evaluation"].includes(parts[4]);
+  if (method === "POST" && reportCreatePath) return `/api/${path}`;
   if (method === "GET" && ["v1/dashboard/summary", "v1/projects", "v1/profile", "v1/preferences"].includes(path)) return `/api/${path}`;
   if (method === "GET" && path === "v1/admin/overview") return `/api/${path}`;
   if (method === "GET" && ["v1/notifications", "v1/notifications/summary", "v1/notifications/capabilities"].includes(path)) return `/api/${path}`;
@@ -54,6 +71,7 @@ function allowedPath(parts: string[], method: string): string | null {
   if (method === "GET" && assistantSessionPath) return `/api/${path}`;
   if (method === "DELETE" && assistantSessionPath) return `/api/${path}`;
   if (method === "POST" && path === "v1/assistant/messages") return `/api/${path}`;
+  if (method === "POST" && path === "v1/account/deletion") return `/api/${path}`;
   if (method === "GET" && /^v1\/projects\/[0-9a-fA-F-]{36}$/.test(path)) return `/api/${path}`;
   if (method === "GET" && /^v1\/projects\/[0-9a-fA-F-]{36}\/draft$/.test(path)) return `/api/${path}`;
   if (method === "POST" && path === "v1/projects") return `/api/${path}`;
@@ -91,7 +109,8 @@ async function forward(request: NextRequest, context: RouteContext): Promise<Nex
     if (!site || request.headers.get("origin") !== site.siteOrigin || (!binaryPrediction && contentType !== "application/json") || (binaryPrediction && !["image/jpeg", "image/png"].includes(contentType))) {
       return NextResponse.json({ detail: "Request not allowed" }, { status: 403, headers: { "Cache-Control": "private, no-store" } });
     }
-    if (Number(request.headers.get("content-length") ?? 0) > 8192) return NextResponse.json({ detail: "Request too large" }, { status: 413, headers: { "Cache-Control": "private, no-store" } });
+    const declaredLength = Number(request.headers.get("content-length") ?? 0);
+    if (declaredLength > (binaryPrediction ? 10_000_000 : 8192)) return NextResponse.json({ detail: "Request too large" }, { status: 413, headers: { "Cache-Control": "private, no-store" } });
     body = binaryPrediction ? await request.arrayBuffer() : await request.text();
     const bodySize = typeof body === "string" ? new TextEncoder().encode(body).length : body.byteLength;
     if (bodySize > (binaryPrediction ? 10_000_000 : 8192)) return NextResponse.json({ detail: "Request too large" }, { status: 413, headers: { "Cache-Control": "private, no-store" } });

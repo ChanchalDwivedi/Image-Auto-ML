@@ -5,6 +5,7 @@ export function callbackKind(code: string | null, tokenHash: string | null, type
   if (code && code.length <= 2048) {
     if (type === null) return "oauth";
     if (type === "email" || type === "signup") return "email";
+    if (type === "recovery") return "recovery";
   }
   if (tokenHash && tokenHash.length <= 2048) {
     if (type === "recovery") return "recovery";

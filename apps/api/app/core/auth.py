@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from functools import lru_cache
 import logging
+import time
 from uuid import UUID
 
 import httpx
@@ -22,6 +23,7 @@ logger = logging.getLogger(__name__)
 class VerifiedIdentity:
     user_id: UUID
     email: str
+    issued_at: int | None = None
 
 
 @lru_cache(maxsize=8)
@@ -96,4 +98,18 @@ async def require_identity(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session") from None
     if not confirmed:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Verify your email to continue")
-    return VerifiedIdentity(user_id=user_id, email=email)
+    try:
+        issued_at = int(jwt.decode(credentials.credentials, options={"verify_signature": False}).get("iat"))
+    except (TypeError, ValueError, AttributeError, jwt.PyJWTError):
+        issued_at = None
+    return VerifiedIdentity(user_id=user_id, email=email, issued_at=issued_at)
+
+
+async def require_recent_identity(
+    credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
+    settings: Settings = Depends(get_settings),
+) -> VerifiedIdentity:
+    identity = await require_identity(credentials, settings)
+    if identity.issued_at is None or time.time() - identity.issued_at > 15 * 60:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Recent authentication is required")
+    return identity

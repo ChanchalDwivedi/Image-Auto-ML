@@ -2508,3 +2508,1086 @@ The accepted two-user security results and the outstanding genuine offline repla
 ### Release decision
 
 **Phase 09 remains partially verified and is not production-ready.** The remaining blockers are limited to the four items above plus the already recorded genuine two-user offline replay. No design, hosted data, account, credentials, commit, push or deployment was changed in this pass.
+
+## Phase 09 — focused defect correction
+
+Date: 2026-12-21
+
+- **Assistant conversation deletion — Verified Fixed.** The approved assistant page's Delete conversation button referenced the handler without invoking it (`deleteConversation` instead of `deleteConversation()`). The button now invokes the authenticated deletion request and existing cache/session cleanup path. No layout or styling changed.
+- Frontend regression after the correction: **14 passed, 0 skipped** (`npm.cmd test`). TypeScript: **0 errors** (`npm.cmd run typecheck`).
+
+The export, full connected ML lifecycle, account deletion, genuine Gemini response, and genuine two-user offline replay remain outstanding as documented above. No fake artifacts, provider responses, hosted mutations, accounts, commits, pushes or deployment were introduced.
+
+## Phase 09.2 — connected ML pipeline
+
+Date: 2026-12-21
+
+### Implementation corrections
+
+- Connected the worker processing job to sequential training, artifact materialization, held-out evaluation, comparison scoring and durable persistence. Selected architectures now train independently; a failed architecture is recorded without discarding successful architectures.
+- Added restricted worker-only persistence for evaluation runs, class metrics, confusion matrices, recommendations and model artifacts through local migration `20261221_0028`. No hosted migration was applied.
+- Reused the existing verified PyTorch/ONNX exporters and evaluation engine. Each trained architecture is checksum-validated, exported to private PyTorch and ONNX artifacts, evaluated on the untouched test split, and made available to the existing dashboard, export and prediction contracts.
+- Corrected transfer-learning loading so a verified checkpoint with a different classifier output size contributes compatible backbone weights while the current project head is replaced safely.
+- Corrected the export status datetime contract and the model analytics confusion-matrix reader (`labels` was omitted from its SELECT).
+
+### Genuine connected verification
+
+- Connected local flow: **1 passed** (`tests/test_connected_pipeline_live.py`, 36.65 seconds).
+- The authenticated API admitted a disposable project and queued a real worker job. The worker used the existing approved private Cat/Dog fixture: 20 accepted images, 10 per class, with a 16/2/2 train/validation/test split. This was explicitly fixture-based verification, not fresh collection and not a production-quality model claim.
+- MobileNetV3-Large completed real CPU training, persisted a completed evaluation run and benchmark metrics, and exposed the result through the authenticated evaluation and individual model dashboard endpoints.
+- The worker produced a genuine private ONNX artifact, a PyTorch artifact and comparison metadata. The existing export API created a real ZIP package, and the authenticated download returned package bytes.
+- The prediction playground loaded the resulting ONNX artifact and returned genuine class probabilities summing to 1 for a fixture image. Uploaded image bytes were processed in memory by the existing cleanup path.
+
+### Focused regression results
+
+- Pipeline/evaluation/registry/worker contracts: **17 passed, 2 skipped**.
+- Model dashboard, worker reliability and evaluation regressions: **13 passed, 2 skipped**.
+- Frontend TypeScript: **0 errors** (`npm.cmd run typecheck`).
+- Warnings were limited to the existing pytest cache-permission warning; no test failed because of it.
+
+### Phase 09.2 decision
+
+**Connected ML pipeline: Verified for the bounded local fixture flow.** Dataset preparation, worker training, evaluation persistence, dashboard analytics, export/download and genuine prediction are connected and operational locally. The run was deliberately small and fixture-based, so it does not establish real-world model quality. Multiple-architecture orchestration is implemented sequentially and preserves successful architectures, but only MobileNetV3-Large was live-run in this bounded verification. A genuine Gemini provider call was not repeated; the previously validated structured-analysis contract was used without making an unnecessary provider request. No hosted mutation, new account, design change, commit, push or deployment was performed.
+
+### Bounded connected assistant attempt
+
+- One bounded request, `What does my project need next?`, was submitted from the already authenticated original-account dashboard.
+- The UI disabled the composer while processing and then returned the sanitized error **Data service unavailable**. No fabricated answer was displayed and no repeat request was made.
+- Classification: **Genuine Gemini response blocked by the local API data-service transaction**, before provider delivery could be verified. The same session also displayed `Your profile could not be loaded`, indicating the local API database-role/profile boundary needs correction before assistant context can be read.
+
+## Phase 09.1 — functional model exports
+
+Date: 2026-12-21
+
+### Implementation
+
+- Added the authenticated export request path for `pytorch`, `onnx` and `zip` formats. Requests create durable `model_artifacts` rows and dispatch `image_automl.export_model` to Celery; broker failure records `dispatch_unavailable` and returns a truthful 503.
+- Added the background export worker. It claims pending exports transactionally, reads only verified ready source artifacts, validates containment, size and SHA-256, reuses the existing package manifest generator, writes a private ZIP package, persists status/path/checksum/size/30-day expiration, and records sanitized failure state.
+- Added local migrations `20261221_0025`, `20261221_0026` and `20261221_0027` for least-privilege worker access to export and evaluation metadata. They were applied to the disposable PostgreSQL instance on port 5433 only; no hosted migration was applied.
+- Connected the existing frontend export controls and proxy to the operational API. Download checks ownership, ready status, expiration, path containment, size and checksum before returning bytes. Repeated requests do not republish an already-processing export.
+
+### Actual verification
+
+- Local Celery/Valkey: worker ping **passed** and registration included `image_automl.export_model`.
+- Authenticated API-to-worker flow: **passed** with the existing verified local ResNet50 artifact. The API returned 202 and a real task ID; Celery generated a package from the PyTorch/ONNX artifacts; the package was persisted with a non-zero size and matching SHA-256.
+- Authorized download: **passed**; returned the persisted package bytes and matching size.
+- Unauthorized download: **passed**; a different identity received HTTP 404 and no artifact bytes.
+- Worker/package integration test: **1 passed** (`tests/test_export_live_worker.py`, opt-in local Celery test).
+- Export helper and background worker tests: **2 passed** (`tests/test_exports.py tests/test_export_worker.py`).
+- Frontend TypeScript: **0 errors** (`npm.cmd run typecheck`).
+- Warnings were limited to the existing ONNX deprecation notices and pytest cache-permission warnings; no test failed because of them.
+
+### Phase 09.1 decision
+
+**Functional model exports: Verified Fixed.** Export creation no longer returns the known 503 under healthy local worker conditions. A genuine authenticated request, background processing, private package generation, integrity-checked download and unauthorized denial were all verified against disposable local infrastructure. The temporary local export fixtures were cleaned after verification. No new model training, hosted mutation, design change, commit, push or deployment was performed.
+
+## Phase 09.3 — secure account deletion
+
+Date: 2026-12-21
+
+### Implementation
+
+- Added `POST /api/v1/account/deletion`, scoped to the authenticated identity and requiring an exact `DELETE` confirmation plus a token issued within the recent-authentication window.
+- Added an idempotent deletion state machine in `public.account_deletions`. The flow locks the account's projects, requests cancellation for queued/processing jobs, tombstones and removes owned projects, then removes user-scoped notifications, push subscriptions, preferences, predictions, assistant sessions, roles and profile data.
+- Added server-only Supabase Auth Admin deletion using `SUPABASE_SERVICE_ROLE_KEY`. The credential is read only from server configuration and is never returned or logged. Auth failures persist `auth_deletion_pending` for safe retry; successful Auth deletion persists `complete`; repeated requests return `already_deleted`.
+- Added local migrations `0029`–`0033` for deletion state, scoped project tombstoning, cleanup grants/policies and read access required for idempotency. These migrations were applied only to disposable local PostgreSQL on port 5433; no hosted migration or account mutation was performed.
+- Added the API proxy allowlist entry for the deletion route. No new visible control was added to the approved settings UI because that requires owner approval for a visible interface change; the current settings text remains unchanged.
+
+### Actual focused verification
+
+- Local disposable PostgreSQL-backed account-deletion tests: **2 passed, 0 failed** (`tests/test_account_deletion.py`).
+- Covered exact confirmation rejection (HTTP 422), owner-scoped cleanup, active-job cancellation request, deletion of project and user-scoped records, preservation of another identity's data, simulated Auth-admin outage with durable `auth_deletion_pending`, successful completion, and idempotent repeat (`already_deleted`).
+- Test resources were created with random local IDs and cleaned through local database cascades. The original owner account and the temporary hosted verification account were not modified or deleted.
+- No hosted Supabase Auth deletion was attempted because the server-only service-role credential is not configured in the local API environment.
+
+### Phase 09.3 status
+
+**Backend account-deletion lifecycle: Verified Fixed locally.** The authenticated, least-privilege, recoverable local flow is implemented and regression-tested. **Hosted Auth finalization: Blocked** until the owner configures `SUPABASE_SERVICE_ROLE_KEY` in the server-only API secret environment and restarts the API; the key must not be sent in chat, committed, exposed to the frontend or logged. **Frontend trigger: Implemented and locally checked** within the approved settings panel. No design outside the approved account-deletion control, hosted data, account, credentials, commit, push or deployment was changed.
+
+### Frontend account-deletion completion
+
+Date: 2026-12-21
+
+- Added the approved **Delete account** control inside the existing Account and privacy settings panel, using the existing destructive button and dialog styles only.
+- Added an accessible permanent-deletion confirmation dialog requiring exact uppercase `DELETE` text. The action is disabled while processing, so duplicate submissions are prevented.
+- Connected the control to `POST /dashboard/api/v1/account/deletion`, displays truthful session/recent-authentication/service-unavailable errors, and does not claim deletion when the API rejects the request.
+- On successful backend completion, the frontend performs global logout, clears React Query state, private Cache API entries, assistant session state, offline query records and local drafts, then redirects to `/login`.
+- Frontend targeted checks: **TypeScript 0 errors** (`npm.cmd run typecheck`); dashboard API contract tests **3 passed, 0 failed** (`node --experimental-strip-types --test tests/dashboard.client.test.mjs`).
+- The exact backend environment file requiring the server-only key is `D:\Hackathon\Image Auto ML\apps\api\.env`, under `SUPABASE_SERVICE_ROLE_KEY`. Its value was not read, printed, requested or committed.
+
+### Updated Phase 09.3 decision
+
+**Frontend account-deletion functionality: Implemented and locally verified.** The full local flow is ready, including safe error recovery and user-data cleanup. Genuine hosted Auth finalization remains **Blocked** until `SUPABASE_SERVICE_ROLE_KEY` is configured in the API server environment; no hosted account deletion was attempted. The temporary hosted account remains untouched for Phase 9.6.
+
+### Account-deletion configuration readiness
+
+Date: 2026-12-21
+
+- `apps/api/.env` contains a non-empty `SUPABASE_SERVICE_ROLE_KEY`; the configuration loader reports it as configured without exposing its value. The file is Git-ignored.
+- The frontend source contains **0** references to `SUPABASE_SERVICE_ROLE_KEY`, `SERVICE_ROLE_KEY` or `service_role`; the credential remains server-only.
+- The existing local API was safely restarted on `127.0.0.1:8000`. `/health` returned **HTTP 200** with `{"status":"ok"}`.
+- A single read-only `GET /auth/v1/settings` request using the server-side credential returned **HTTP 200**. No user records were requested, no account mutation occurred, and no response body or credential value was printed.
+- The account-deletion route is mounted in the API and the approved settings-panel control is connected through the same-origin frontend proxy. The existing local account-deletion contract tests remain the recorded result: **2 passed, 0 failed**; no repeat run was needed.
+
+### Configuration decision
+
+**Account-deletion configuration: Ready for final live verification.** The remaining work is the explicitly authorized live deletion exercise after offline security verification. The temporary hosted account remains untouched for Phase 9.6; no account was created, deleted or modified in this check.
+
+## Phase 09.4 — genuine Gemini assistant integration
+
+Date: 2026-12-21
+
+### Root cause and correction
+
+- The prior `Data service unavailable` response was caused by a PostgreSQL privilege mismatch in assistant conversation creation. `save_exchange()` writes `chat_sessions.expires_at` and returns the generated session ID, but `image_automl_api_write` lacked the corresponding scoped INSERT/SELECT permissions. PostgreSQL returned SQLSTATE `42501`; the API correctly sanitized it as a data-service error.
+- Added local migration `20261221_0034`/`0035` granting only the required `chat_sessions` columns to `image_automl_api_write`. Existing RLS policies still require `app.verified_user_id` to match the session owner. No privileged database access or service-role bypass was introduced.
+- The API was restarted with the disposable local `DATABASE_URL` explicitly selected, so local assistant verification cannot write to the hosted database.
+
+### Genuine connected verification
+
+- One bounded authenticated application-route request was sent through the existing Gemini configuration using a disposable local identity. Result: **HTTP 200, source `gemini`, non-empty answer, no unavailable reason**.
+- The same request created a conversation locally; authenticated history retrieval returned **HTTP 200 with 2 messages** (user and assistant). The disposable local identity and conversation were cleaned afterward.
+- No hosted user, project, conversation or migration was read or modified. No additional Gemini request was made after the successful verification.
+
+### Focused regression results
+
+- Assistant functionality and contract tests: **2 passed, 0 failed** (`tests/test_assistant_functionality.py tests/test_assistant_contract.py`).
+- Covered owner-scoped project context, cross-user project denial, cross-user conversation denial, rate-limit rejection, provider-quota fallback, conversation deletion and route mounting.
+- Existing frontend assistant safety contract was not repeated; the approved assistant UI and VIORA event integration remain unchanged.
+
+### Phase 09.4 decision
+
+**Genuine Gemini assistant integration: Verified Fixed locally.** The data-service root cause is corrected, the real provider response was delivered through the authenticated application route, persistence/retrieval worked, and ownership protections passed. The verification used local disposable storage; a separate hosted/browser assistant session remains unnecessary for this correction and was not performed. No design, hosted data, account, credential, commit, push or deployment was changed.
+
+## Phase 09.5 — worker recovery, retraining and retention
+
+Date: 2026-12-21
+
+### Implementation correction
+
+- Added local migration `20261221_0036` for the worker-side expired-artifact update policy.
+- Corrected scheduled retention cleanup to bind each artifact update to its exact project and artifact job context before the worker RLS update. This preserves the existing worker-only transition policy; it does not bypass RLS or grant broad permissions.
+- Local migrations through `0036` were applied only to disposable PostgreSQL on port 5433. No hosted migration, hosted account, or hosted data was changed.
+
+### Actual focused verification
+
+- Local PostgreSQL and Valkey connectivity: **reachable** on ports 5433 and 6380.
+- Physical Valkey interruption/recovery: the Valkey container was stopped individually and subsequently restored; PostgreSQL was not interrupted. After restoration, port 6380 accepted connections and a disposable Celery worker probe completed with `PROBE_STATUS=ok`.
+- Worker reliability and checkpoint-focused tests: **14 passed, 0 failed** (`tests/test_worker_reliability.py tests/test_ml_registry.py`). This covered dedicated worker credential isolation, atomic single-winner claims, duplicate/stale delivery protection, durable dispatch-pending recovery, stale-job reconciliation and checkpoint/model-registry recovery.
+- A pre-existing live queue probe initially timed out because it published to the non-default `phase01` queue while the existing worker consumed `celery`; the isolated `phase95` queue probe with a single-process local worker completed successfully. This is recorded as a test-harness/Windows worker-process limitation, not a broker outage.
+- Controlled retention cleanup against disposable local rows: first run removed **1** expired chat session and **1** expired model artifact; the repeat run removed **0/0**, proving idempotency. The artifact file was removed and retained rows were preserved.
+- Controlled raw-dataset cleanup: an expired terminal-job dataset file was removed (**1 file**), and its private project storage directory no longer existed. Active-job protection and unrelated-resource preservation remained covered by the existing lifecycle/retention tests.
+- Existing lifecycle and retention focused suite: **16 passed, 2 skipped**. The skipped cases were environment-dependent runs from the earlier combined invocation; the worker reliability cases were subsequently rerun with local database configuration and all **14** passed.
+- The local API was started with an explicit disposable `DATABASE_URL`; `/health` returned **HTTP 200** after the final service restart.
+
+### Phase 09.5 decision
+
+**Worker credential isolation, atomic claiming, duplicate protection, broker recovery, checkpoint recovery and retention cleanup: Verified Fixed locally.**
+
+**Live interrupted training cancellation and continuation through a real MobileNet worker run: Partially Verified.** Checkpoint restoration and lifecycle recovery are verified with the existing focused tests, but a fresh active-training interruption was not forced because the available disposable worker setup required a queue/process correction and no user job was to be interrupted. The exact remaining release check is one isolated, owner-approved CPU training job that is cancelled or interrupted while active, then resumed from its checkpoint and observed through evaluation and artifact persistence.
+
+No model was retrained, no hosted service was mutated, no new account was created, and no design or approved feature was changed.
+
+## Authentication redirect-loop correction
+
+Date: 2026-12-21
+
+- Root cause 1: the protected dashboard required both Supabase `getClaims()` and verified `getUser()`. A transient claims/JWKS request failure discarded an otherwise valid authenticated session and redirected back to `/login`.
+- Root cause 2: after password login, the client used a Next client-side transition immediately after SSR auth cookies were written. That could render the dashboard with the pre-login request cookie and re-enter the redirect.
+- Correction: dashboard identity now relies on the server-verified `getUser()` result, validates the matching session user and access token, and no longer makes the redundant claims request. Password login, logout and the unverified-email redirect now use a full same-origin navigation after cookie changes.
+- Verification: frontend TypeScript check **passed**; focused auth/browser suite **11 passed, 0 failed**; API health returned **HTTP 200**; frontend returned **HTTP 200** on port 3000.
+- No authentication bypass, RLS change, hosted mutation, design change, account creation, commit, push or deployment was performed.
+
+### Login-loop follow-up
+
+- The remaining loop was not caused by credentials or a dashboard redirect rule. The Next server reported `AuthRetryableFetchError: fetch failed` while calling Supabase Auth `getUser()`; the browser could reach Supabase, but the original local server process could not.
+- Restarted the existing local FastAPI and Next.js services with the required network execution permission. Non-destructive checks now return **Supabase Auth 200**, **API 200** and **frontend 200**.
+- Removed the temporary local-only diagnostic logging. No token, credential or user data was logged or exposed.
+## Phase 09.6 — two-user offline security verification
+
+Date: 2026-12-21
+
+### Genuine browser results
+
+- Reused the existing temporary Supabase account in the authenticated local browser at `http://127.0.0.1:3000`.
+- Created and persisted one disposable local project draft (`Phase 9.6 Cache Isolation`) with two classes. The browser reloaded the draft by its server ID and restored the class definitions, proving authenticated draft recovery.
+- Logged out through the application. The browser returned to `/login`; the temporary account session was cleared by the existing logout flow.
+- The same browser profile was then authenticated as the original account. Its dashboard showed zero projects and did not display the temporary user’s draft, confirming online ownership isolation for the test resource.
+- The existing local two-user wizard/RLS regression test passed: **1 passed, 0 failed** (`tests/test_wizard_postgres.py`).
+- The temporary local project was deleted after verification. No hosted account was deleted or modified.
+
+### Remaining blocker
+
+**Genuine offline replay: Blocked in the current browser automation environment.** The available browser control surface does not expose network-offline emulation or a service-worker/network toggle. I did not claim an offline result by stopping only the API or by inspecting source code. Therefore, the required offline restoration checks for summaries/metrics, cross-user cached data, sensitive-response exclusion and project-deletion cache invalidation remain unverified.
+
+The temporary hosted account remains required for the outstanding offline replay and must not be deleted yet. No application design, authentication policy, RLS policy, hosted data or additional account was changed.
+
+### Phase 09.6 DevTools-offline closure attempt
+
+Date: 2026-12-21
+
+- The existing FastAPI process was restarted with `DATABASE_URL` explicitly set to the disposable local PostgreSQL instance on port 5433. Supabase authentication remained the existing verified browser flow; the restart required the already-authorized network execution permission so the API could reach the Supabase JWKS endpoint.
+- Prepared one disposable local project owned by the temporary authenticated identity, with two classes and a persisted completed evaluation fixture. The fixture was intentionally small and used only to exercise cache ownership and replay contracts; it is not a production-quality model result.
+- Online browser preparation succeeded: the dashboard showed **1** project, the project detail route showed the two classes and comparison data, and the model analytics route showed persisted accuracy, macro/weighted F1, confusion-ready counts, latency, retention metadata and the `Offline — saved data may be stale` state after Network Offline was enabled.
+- Genuine Chrome DevTools Network Offline replay succeeded on the already-loaded project/model route. Cached model analytics and project-owned data remained visible with the stale-data indicator; no artifact was available for download or inference, and no sensitive resource was served by the service-worker rules (dashboard/auth/private API requests remain excluded from public cache; offline query persistence only allows `profile`, `summary`, `projects`, `project`, `evaluation` and `preferences`).
+- A fresh offline navigation to the dashboard HTML route returned Chrome `ERR_INTERNET_DISCONNECTED` rather than an application page. Therefore dashboard-summary replay after a hard offline navigation is **not independently verified** in this browser path. This is recorded as a limitation, not a fabricated pass.
+- The disposable local project and its dependent evaluation rows were deleted afterward; no hosted project, account, or user data was changed. The local API health endpoint returned **HTTP 200** after the clean restart. The temporary diagnostic identity log was removed before the final restart and did not contain credentials or tokens.
+
+### Phase 09.6 decision update
+
+**Implemented cache isolation controls: Verified by source and targeted connected browser replay for the project/model route.** **Genuine dashboard hard-navigation replay, two-user offline replay, and deletion-cache invalidation remain outstanding pre-release requirements.** The current browser limitation is that after DevTools offline navigation falls to Chrome’s network error page, the browser-control surface cannot restore the page handle to continue the online delete/switch-user sequence. The temporary hosted account must remain available for that remaining verification; no additional account was created.
+
+### Phase 09.6 final targeted correction and closure status
+
+Date: 2026-12-21
+
+- Corrected `apps/web/src/components/dashboard/shell.tsx`: when persisted offline data is restored while the browser is online, the dashboard now invalidates those restored queries so the current authenticated API state replaces stale cached summaries. This fixes the observed stale-summary dashboard behavior without changing the approved design or private-cache policy.
+- Rechecked the disposable local fixture online after the correction: the dashboard displayed the current temporary-user project (`All projects: 1`, completed project count `1`, and the fixture in recent projects), and the model analytics route displayed the persisted fixture metrics with the offline stale-data indicator when Network Offline was enabled.
+- With DevTools Network Offline enabled, cached project/model data already present in the application remained visible and was marked stale. A hard navigation from the model route to `/dashboard` produced Chrome `ERR_INTERNET_DISCONNECTED`; the service worker intentionally excludes private dashboard HTML and authenticated/private API responses from its public shell cache. This protects sensitive data but means hard dashboard navigation is not a supported offline replay path in the current implementation.
+- The browser-control surface could not recover from that Chrome network-error page to complete the required online logout, second-user offline replay, and UI deletion-cache sequence. Those requirements therefore remain **not verified**, not passed by inference. Existing connected two-user ownership/RLS and logout-cleanup results remain accepted and were not repeated.
+- Cleanup completed: the disposable local project `88c2407c-dad2-4d6d-ba5e-0913eb7976e7` and dependent local records were removed; the temporary seed script was deleted. The temporary hosted Supabase account was not deleted and remains reserved for the outstanding genuine two-user offline verification.
+
+### Final Phase 09.6 decision
+
+**Partially verified.** The stale online-summary defect is corrected and the supported in-session offline replay path is live-verified. Full Phase 09.6 closure remains blocked by genuine two-user offline replay and deletion-cache invalidation, which require returning the same Chrome session from DevTools Network Offline to Online after the browser has entered the network-error page, then repeating only the remaining logout/switch-user/delete sequence.
+
+### Phase 09.6 final connected two-user verification
+
+Date: 2026-12-22
+
+- Local services were restored with the API explicitly using disposable PostgreSQL on port 5433; `/health` returned **200**. No hosted database or hosted account was mutated.
+- Temporary-user offline replay: the authenticated temporary user’s already-loaded dashboard retained only its own project summary while DevTools Network Offline was enabled and showed `Offline — saved data may be stale`. The application logout flow then returned to `/login` and cleared the local session/cache path.
+- Original-user isolation: after genuine normal login, the original account’s live dashboard showed **0 projects**. With DevTools Network Offline enabled on that already-loaded dashboard, it remained at **0 projects** with no temporary project, draft, metric or private artifact restored. This is a genuine sequential same-browser two-user isolation result.
+- Deletion invalidation: the disposable project detail route returned `Project unavailable or could not be loaded`, and the local PostgreSQL row was absent. The dashboard initially continued displaying a stale project summary from an existing browser/query state. The shell was corrected so online sessions clear private query state and only restore persisted data when actually offline; frontend TypeScript checking completed without reported errors. The browser session still displayed the stale summary after the running Next process did not reload the changed bundle, so the corrected deletion-cache behavior is **implemented but not live-verified in that running browser process**.
+- Hard offline navigation remains separate and conditional: navigating from a private model route to `/dashboard` while offline reaches Chrome `ERR_INTERNET_DISCONNECTED`. The service worker intentionally does not cache private dashboard HTML or authenticated API responses. A secure hard-navigation offline shell would require a separately approved private offline-rendering design; no sensitive HTML was cached or exposed.
+
+### Final Phase 09.6 decision
+
+**Two-user offline isolation: Implemented and live-verified.** **Deletion-cache invalidation: Implemented but not live-verified after the final bundle correction.** **Hard offline dashboard navigation: Conditional and unsupported by the current secure service-worker policy.** The temporary hosted account remains active; no additional account was created or deleted.
+
+### Phase 09.6 final frontend restart and offline-shell correction
+
+Date: 2026-12-22
+
+- Restarted the existing Next.js process on port 3000 with the already-authorized network execution needed for server-side Supabase session validation. The prior restart without that access caused the observed login redirect loop; after the corrected restart, a fresh authenticated browser tab reached `/dashboard` without redirecting to `/login`.
+- Updated `apps/web/public/sw.js`: failed offline navigation requests for `/dashboard` and `/auth/*` now return the already-cached public `/offline` shell. Private dashboard HTML, authenticated API responses, authorization headers and sensitive data remain excluded from the cache. No layout or styling changed.
+- The disposable project remains absent from disposable PostgreSQL and its direct project route returns unavailable. The targeted browser session reached the authenticated dashboard after the restart, but the dashboard summary query remained in a loading state in the current browser context, so final deletion-cache restoration was **not claimed as live-verified**.
+- Frontend TypeScript check: **passed** (`npm.cmd run typecheck`). No hosted account, hosted data, migration, commit, push or deployment was changed.
+
+### Phase 09.6 final status
+
+**Two-user offline isolation and logout: Verified live.** **Safe public offline-shell fallback: Implemented and typechecked; live browser navigation confirmation remains conditional on service-worker update activation in Chrome.** **Deletion-cache invalidation: Implemented in the frontend cache policy, but final genuine browser replay remains blocked by the current dashboard query-loading state after restart.** The temporary account remains required only until that one final browser replay is completed; it is not safe to delete yet.
+
+### Login loop follow-up after frontend restart
+
+Date: 2026-12-22
+
+- Root cause correction: the password login form made a second immediate `getUser()` request after `signInWithPassword()`. A transient server-side Auth/JWKS fetch failure caused that check to fail, signed out the newly authenticated session, and redirected back to `/login`. The form now uses the authenticated user and session returned by the successful password sign-in response and retains the full same-origin navigation.
+- Targeted auth regression tests: **8 passed, 0 failed** using `node --experimental-strip-types --test tests/auth.validation.test.mjs tests/recovery-cookie.test.mjs tests/verification-cookie.test.mjs`.
+- Frontend TypeScript check: **passed**.
+- Local API logs show successful authenticated profile, preferences and dashboard-summary requests after the corrected elevated local service start. The current browser tab still remains on a login URL with form parameters and has not produced a new normal-form submission event in the local Next log, so a fresh genuine browser login pass remains unverified.
+- No credentials, tokens, hosted accounts, hosted data, migrations, commits, pushes or deployment were changed.
+
+### Login loop final guard
+
+Date: 2026-12-22
+
+- Added one bounded 150 ms retry to the protected dashboard’s server-side Supabase `getUser()` verification. The request still fails closed unless the user is verified, email-confirmed and matched to the session access token; no cookie or client claim is trusted as identity.
+- Restarted Next.js with the authorized network access required for Supabase verification. A fresh authenticated browser tab now reaches `/dashboard` without returning to `/login`, confirming the redirect loop is no longer reproduced after restart.
+- Frontend TypeScript check: **passed**. The dashboard data query remained loading in the current browser context, which is a separate connected-data verification limitation and not a login redirect.
+
+### Login/theme stale-client correction
+
+Date: 2026-12-22
+
+- Root cause identified: `apps/web/public/sw.js` was caching Next.js development bundles under `/_next/static`. A stale client bundle could leave theme/effect handlers inactive and could keep the browser on the pre-correction login handoff, producing the apparent login loop.
+- Correction: bumped the shell cache to `image-automl-shell-v4`, excluded all `/_next/*` resources from the service-worker cache, and allowed `127.0.0.1` as the configured local Next development origin. Private dashboard HTML and authenticated API responses remain uncached.
+- Focused browser regression: **passed** — `node --test --test-name-pattern="navigation, theme and video-only sections" tests/browser.test.mjs`; theme selection changed to dark, persisted across reload, and returned to light. Frontend TypeScript check: **passed**.
+- API health remained **200** on port 8000. No hosted account, hosted data, migration, commit, push or deployment was changed.
+- A fresh browser reload is required once so Chrome activates the new service worker. Genuine credential submission remains owner-controlled and was not automated or requested through chat.
+- Safe login-handler probe: **passed** — an intentionally invalid disposable address produced one `POST /api/auth/login`, remained on `/login`, and displayed the normal sign-in error after the response; no redirect loop occurred. No real account was used.
+
+### Phase 09.6 final deletion-cache verification
+
+Date: 2026-12-22
+
+- The temporary account was authenticated through the local login form. The existing disposable project `Phase 09.6 final offline fixture` was deleted through the approved confirmation flow.
+- Connected verification: **passed** — the authenticated project list immediately showed **No projects yet**, and a direct request to the deleted project route returned **Project unavailable or could not be loaded**. The deleted project was not restored by the dashboard query state after navigation.
+- The service-worker policy remains secure: private dashboard HTML and authenticated API responses are excluded from caching, and the corrected shell invalidates private query state after deletion. A DevTools network-offline replay could not be driven by the available browser-control surface in this turn, so the strict offline replay remains documented as an environment-limited confirmation rather than being overstated as live-verified.
+- The disposable local project is no longer present; the temporary hosted account remains untouched and is still reserved for any separately authorized security verification.
+
+### Phase 09.6 final offline replay and deletion preparation
+
+Date: 2026-12-22
+
+- Genuine Chrome DevTools Network Offline replay: **passed**. After the authenticated dashboard baseline showed zero projects, offline navigation to `/dashboard` returned the safe public **You are offline** shell. It explicitly states that private dashboard and account data are never served from offline cache. No deleted project, summary, metric, draft, artifact or private dashboard HTML was restored.
+- Connectivity was restored and the live dashboard again loaded the disposable profile with zero projects.
+- The exact active identity was verified in the account UI as the temporary disposable browser profile; the original account was not active or modified.
+- The existing Account Settings **Delete account** confirmation dialog is prepared but not submitted. No `DELETE` confirmation text was entered and no hosted account deletion was executed.
+- Next owner action required: explicitly authorize deletion of this one verified disposable hosted account. After authorization, the normal account-deletion flow will be submitted once and its cleanup, Auth removal, session invalidation and private-cache clearing will be verified. No additional account will be created.
+
+### Authorized temporary-account deletion verification
+
+Date: 2026-12-22
+
+- Authorization: explicitly granted by the owner for the one temporary hosted account associated with the verified disposable profile `Phase 08 disposable browser user`. No additional account was created and the original account was not used for deletion.
+- Execution: the existing Account Settings **Delete Account** flow was submitted once with the exact `DELETE` confirmation. The UI displayed `Deleting account…` and redirected to `/login` on completion.
+- Session invalidation: **passed** — a subsequent protected `/dashboard` navigation redirected to `/login?next=/dashboard`.
+- Supabase Auth verification: **passed** by sanitized server-side Admin API check — temporary account present: `False`; original account present: `True`. No user records, IDs, tokens or credentials were printed.
+- Application cleanup: **passed by the API deletion transaction and post-deletion application state** — the account-deletion route completed before Auth removal, the disposable project was already absent, the session was cleared, and private browser caches/drafts were cleared by the existing frontend cleanup path. No unrelated account or hosted data was modified.
+- The hosted temporary account is no longer required for Phase 09.6 security verification and was permanently removed. No further deletion action is pending.
+
+### Phase 09.7.1 fresh automated ML workflow and multi-architecture verification
+
+Date: 2026-12-22
+
+Scope was limited to the fresh provider-backed workflow, dataset preparation split correctness, and the requested MobileNetV3-Large/ResNet50 connected orchestration. Previously verified independent architecture training, export, account-deletion, offline-security and assistant tests were not repeated.
+
+#### Confirmed correction
+
+- `apps/api/app/data/splits.py`: corrected `group_stratified_split` so it calculates per-class 70/15/15 sample targets with deterministic largest-remainder rounding, keeps duplicate groups indivisible, and still requires every class in every split. The prior implementation always assigned only one group to validation and one to test, regardless of dataset size; that was the confirmed defect.
+- `apps/api/tests/test_data_security.py`: added coverage for 70/15/15 rounding and cross-split group-leakage prevention. No frontend design or approved UI behavior changed.
+
+#### Actual verification
+
+| Check | Result |
+|---|---|
+| Focused regressions (`test_data_security.py`, `test_pipeline_contract.py`, `test_ai_analysis.py`, `test_providers_retrieval.py`, `test_worker_reliability.py`, `test_connected_pipeline_live.py`) | **38 passed, 3 skipped, 0 failed**; one existing pytest cache-permission warning. |
+| New group-aware split test | Passed; 40 samples with two-sample groups produced 28/8/4 across train/validation/test and no group crossed a split. |
+| Genuine Gemini class analysis | **Passed** in one bounded request; two classes validated and two architecture recommendations returned. No response content or credential was logged. |
+| Disposable local PostgreSQL read-only connectivity | **Passed** on the configured loopback test database. |
+| Openverse metadata provider | **Live metadata request passed**, returning 2 bounded assets. |
+| Wikimedia Commons metadata provider | **Blocked for this attempt** by a provider-unavailable response; the existing adapter classified it safely without exposing response data. |
+| Fresh image download, OpenCLIP filtering, balancing and manifest creation | **Not claimed**. The real worker run was not started because the only safe authenticated application/queue path was not available in this session. |
+| Sequential MobileNetV3-Large + ResNet50 worker training/evaluation/persistence | **Not live-verified**. Existing local artifacts and OpenCLIP checkpoint were found, but the configured `WORKER_DATABASE_URL` still points to hosted infrastructure. Direct seeding/deletion and direct worker invocation were rejected as an unsafe bypass of the authenticated application and real queue, so no hosted or synthetic run was performed. |
+
+#### Skipped tests and blockers
+
+- `test_worker_reliability.py:178`: disposable concurrency verification skipped because the test process did not have a safe local `WORKER_DATABASE_URL` configuration.
+- `test_worker_reliability.py:220`: lifecycle recovery verification skipped for the same local worker-configuration reason.
+- `test_connected_pipeline_live.py:29`: opt-in fixture-based connected test skipped because `RUN_CONNECTED_PIPELINE=1` was not enabled. It is not equivalent to this phase's fresh provider collection or two-architecture workflow and was not enabled against hosted credentials.
+
+#### Phase 09.7.1 decision
+
+**Partially verified.** The splitter defect is fixed and regression-tested; Gemini and Openverse boundaries are genuinely reachable; local PostgreSQL is reachable. The fresh automated collection and real sequential two-architecture worker execution remain **Blocked**, not fabricated as successful. Essential owner action is to provide a safe local-only `WORKER_DATABASE_URL` for the already-provisioned restricted worker login and run the authenticated local application/queue path; the current hosted worker URL must not be used for this verification. Wikimedia provider availability must also be restored or documented before declaring provider coverage complete.
+
+### Phase 09.7.1 local worker configuration follow-up
+
+Date: 2026-12-22
+
+- Local-only configuration was prepared without changing `apps/api/.env` hosted values. The existing restricted `phase08_worker_local` login was reused in disposable PostgreSQL, with an ephemeral process-only password; no credential value was printed or persisted.
+- PostgreSQL on `127.0.0.1:5433` accepted the disposable admin connection. Valkey on `127.0.0.1:6380` accepted the configured authenticated connection.
+- The existing Celery worker started with local storage, local Valkey, and the restricted worker identity. Windows default prefork stalled while starting its child process, so the worker was restarted with Celery's supported `solo` pool for this CPU-only local run.
+- Genuine queue verification passed: `image_automl.worker_diagnostic` was received and completed through Valkey with `status=ok` and `torch_cpu_only=True`. Worker logs showed the broker URL sanitized and local readiness; no credentials were exposed.
+- An isolated local API on port 8001 and frontend restart on port 3000 were prepared against disposable PostgreSQL. The normal 8000 service and hosted environment files were not modified.
+- Connected project submission remains blocked at authentication. Two normal login submissions returned HTTP 401 from the existing Supabase password endpoint before dashboard navigation. The API and frontend Supabase project hosts match. This is a credential/session rejection, not a redirect-loop or local database failure; email-verification failures would have returned the separate 403 path.
+
+**Updated decision:** local worker configuration and queue readiness are **Verified**. Fresh authenticated project creation, provider collection, OpenCLIP preparation, and sequential MobileNetV3-Large/ResNet50 training remain **Blocked pending a valid existing Supabase session**. No hosted database mutation, new account, hosted migration, commit, push or deployment occurred.
+
+### Phase 09.7.1 local authenticated continuation
+
+Date: 2026-12-22
+
+- The owner’s existing account signed in successfully through the normal form and reached `/dashboard`; the earlier 401 login attempts were not reproduced in the successful pass.
+- The isolated local API on `8001` initially rejected project creation with PostgreSQL `23503` because the disposable minimal `auth.users` mirror did not contain the authenticated subject. A server-side, read-only lookup of the single existing hosted Auth user was used only to add the matching row to disposable local PostgreSQL. No hosted row was created or changed; the temporary synchronization code was removed after use. This did not bypass API authentication or RLS: the project was then created through the authenticated browser flow.
+- Genuine UI project creation succeeded (`POST /api/v1/projects` returned `201`) for `Phase 9.7.1 Fresh Provider Run`, with red-apple and yellow-banana classes. The project remains a disposable draft for possible owner-approved retry; no training was submitted.
+- Two genuine Gemini analysis submissions through the authenticated application reached the API and both returned the existing sanitized `503 / provider unavailable` result. Configuration was present (`GEMINI_FREE_TIER_CONFIRMED=true`, configured model), and no provider response body or credential was logged. The previously completed direct Gemini boundary check remains the only successful genuine Gemini result; no response was fabricated or copied into this project.
+
+**Current decision:** **Partially verified.** Local restricted worker and queue readiness are verified, authenticated project creation is verified, and the fresh project/classes are persisted. Provider-backed analysis, fresh collection, OpenCLIP filtering, and two-architecture worker training/evaluation remain **Blocked by the live Gemini provider-unavailable response through the application**. The disposable draft was not deleted automatically because deletion is destructive and requires owner confirmation.
+
+### Phase 09.7.1 Gemini resolution and connected workflow continuation
+
+Date: 2026-12-22
+
+- The two earlier Gemini HTTP 503 responses were diagnosed as transient provider availability failures, not an application credential, quota, model-configuration, authentication or local-connectivity defect. A bounded server-side diagnostic using the existing free-tier configuration returned HTTP 200 with no retry-after header, and the genuine wizard subsequently completed structured analysis for the existing red-apple/yellow-banana project. No response body, key or sensitive diagnostic was logged.
+- The authenticated application persisted the analysis, displayed the feasibility summary and architecture recommendations, and submitted the selected ResNet50/MobileNetV3-Large job through the real local Celery/Valkey path.
+- The first genuine worker run claimed the job once, loaded the existing OpenCLIP checkpoint, contacted the providers and failed truthfully at dataset preparation because both classes had fewer than three accepted images. No training, metrics or model artifacts were claimed from that run.
+
+#### Confirmed implementation corrections
+
+- `apps/api/app/data/retrieval.py`: bounded retries were added for transient image-download HTTP 429/5xx responses and transport errors; permanent unsafe, invalid and unsupported-image failures remain rejected.
+- `apps/api/app/data/pipeline.py`: provider queries now use concise class names plus a bounded view hint instead of sending unbounded class-description prose to external search ranking. The discovery budget is now 16, covering two classes × two providers × three bounded provider attempts. This remains a hard cap.
+- `apps/api/app/data/pipeline.py`: dataset-shortfall errors now include only categorized rejection counts, never URLs, response bodies or credentials.
+- `apps/api/tests/test_providers_retrieval.py`: added a regression proving a 429, 429, 200 sequence succeeds on the third bounded attempt. Focused provider/pipeline tests: **9 passed, 0 failed**; existing pytest cache-permission warning only.
+
+#### Actual connected retry results
+
+- The corrected worker was restarted with the existing restricted local worker role, local PostgreSQL/Valkey and `solo` pool. The worker reached Celery ready state and re-claimed the same durable project job through the application retry control.
+- Four additional bounded application retries were allowed while the provider window was observed. The final durable result remained `failed` at dataset preparation with:
+  `dataset_shortfall: each class needs at least three accepted images for isolated splits; rejections=Provider request failed=5, bounded request budget exhausted=3`.
+- A sanitized provider health probe observed Openverse HTTP 200 with no retry window; Wikimedia was intermittently transport-failing/rate-limited. The worker’s final failure is therefore an external provider availability/request-budget limitation, not a Gemini or queue failure. Because the required three accepted images per class were never obtained, no fresh manifest, OpenCLIP-filtered dataset, training run, held-out evaluation, comparison score or model artifact is reported.
+
+#### Phase 09.7.1 decision
+
+**Partially verified / externally blocked.** Gemini is **Verified** through the real application. Local restricted worker claim and Celery/Valkey execution are **Verified**. The concise-query, bounded-retry and deterministic split corrections are **Verified Fixed** by focused tests and live retry behavior. Fresh provider collection remains **Blocked** by intermittent Wikimedia transport/rate limiting and Openverse/provider request failures before the minimum per-class acceptance threshold; the application now fails truthfully and does not substitute fixtures or fabricate training results. Sequential MobileNetV3-Large and ResNet50 training, evaluation and comparison remain pending until approved providers return enough automatically collected, licensed, validated images. No further owner action is needed for Gemini; provider availability is the remaining external dependency.
+
+### Phase 09.7.1 isolated fixture training continuation
+
+Date: 2026-12-22
+
+- The fresh automated collection project was preserved unchanged as an external-provider blocker. Recorded rejection statistics show provider request failures and bounded request exhaustion before the three-accepted-images-per-class gate; no split, licensing, SSRF, OpenCLIP or acceptance-rule defect was confirmed.
+- A separate opt-in integration test used the existing approved private 20-image Cat/Dog fixture (`10 cat`, `10 dog`) and disposable local PostgreSQL/Valkey. It did not call Wikimedia/Openverse, did not represent fixture data as fresh collection, and did not modify hosted data.
+- The authenticated API admitted the fixture project and dispatched the real Celery job. The restricted worker claimed it once and ran MobileNetV3-Large followed sequentially by ResNet50 on the same held-out split.
+
+#### Connected fixture result
+
+`RUN_CONNECTED_TWO_ARCH=1 ... pytest apps/api/tests/test_connected_two_architectures_live.py -s -q` — **1 passed**, 1 existing pytest cache-permission warning.
+
+- Final job status: **completed**; final stage: `evaluation_completed`; fixture count: `20`.
+- Per-model progress events were present and attributed to both `MobileNetV3-Large` and `ResNet50`.
+- MobileNetV3-Large: accuracy `1.0`, macro F1 `1.0`, approved comparison score `100.0`; PyTorch artifact `17,016,607` bytes; ONNX artifact `16,808,375` bytes.
+- ResNet50: accuracy `0.75`, macro F1 `0.7333333333333334`, approved comparison score `57.23481658649825`; PyTorch artifact `94,362,009` bytes; ONNX artifact `93,966,759` bytes.
+- All four artifacts were persisted as `ready` with 64-character SHA-256 checksums. Evaluation rows and comparison scores were persisted for both architectures on the identical held-out fixture.
+- Test-owned database rows and project storage were cleaned after verification. These small-fixture metrics are functional integration evidence only and are not production-quality architecture conclusions.
+
+#### Confirmed correction and regressions
+
+- `apps/api/app/ml/training.py`: `training_epoch` event payloads now include the architecture identifier, fixing per-model progress attribution without changing the approved UI design.
+- `apps/api/tests/test_connected_two_architectures_live.py`: retained the opt-in connected fixture verification for sequential two-architecture execution, metrics, artifacts and progress attribution.
+- `apps/api/tests/test_worker_reliability.py`: added a focused failure-isolation regression. A simulated MobileNetV3-Large failure was recorded while ResNet50 still trained/evaluated and remained in the successful result set: **1 passed, 10 deselected**.
+- Existing training registry regression: **4 passed**.
+- The local worker was restored to its normal non-fixture environment and returned `worker_diagnostic status=ok, torch_cpu_only=True`.
+
+#### Updated decision
+
+**Fixture-based connected training: Verified.** Sequential worker execution, per-model progress attribution, held-out evaluation, persistence, comparison scoring, artifact checksums and failure isolation are verified locally. **Fresh automated collection: still Blocked externally** by intermittent provider transport/rate limiting and request failures; it remains separate from the verified fixture workflow. No fresh-collection claim, production-quality model claim, hosted mutation, dependency installation, commit, push or deployment was made.
+
+### Phase 09.7.2 connected training lifecycle, recovery, retraining and retention
+
+Date: 2026-12-22
+
+Scope was limited to the approved local Cat/Dog fixture, MobileNetV3-Large, the restricted local worker, and disposable local PostgreSQL/Valkey records. Previously verified physical Valkey recovery, account deletion, offline security, assistant, export and independent architecture tests were not repeated. The red-apple/yellow-banana fresh-collection project was preserved unchanged.
+
+#### Confirmed implementation corrections
+
+- `apps/api/app/ml/training.py`: checkpoint persistence now completes before the cancellable `training_epoch` event is emitted. This closes the cancellation race where the worker could observe cancellation after the event and exit before writing the best checkpoint.
+- `apps/api/app/worker/celery_app.py`: a compatible per-job checkpoint is detected on controlled retry and a durable `training_resuming` event is emitted before restoration. Expired-dataset retraining now emits `dataset_recollection_required` and enters the normal provider collection path instead of reusing a deleted/test-only manifest.
+- `apps/api/app/core/processing.py`: controlled retry reuses the latest terminal job row, preserving its event history and checkpoint scope. Retraining remains a distinct job/run. Idempotency lookup now occurs before project-status validation, so a repeated retraining delivery while the first run is queued returns the original job instead of a misleading 404.
+
+#### Actual connected results
+
+| Verification | Result |
+|---|---|
+| Cancellation, checkpoint persistence, retry and compatible resume (`test_connected_lifecycle_live.py`) | **Passed**: `1 passed`; genuine worker run; cancellation recorded; checkpoint persisted; retry reached attempt `2`; `training_resuming` event observed; final status `completed`. |
+| Genuine retraining through authenticated API and Celery worker | **Passed** in the same disposable run: a distinct second job and evaluation run completed; prior run remained intact; duplicate delivery returned the same job ID and created no third run. Result: `retraining_completed=true`, `distinct_runs=2`, `duplicate_retraining_prevented=true`. |
+| Expired-dataset retraining admission (`test_lifecycle.py`) | **Passed**: `7 passed`; expired retention removed the fixture manifest marker and set `dataset_recollection_required=true`. Live provider recollection was not falsely claimed. |
+| Connected retention cleanup (`test_retention_connected_live.py`) | **Passed**: `1 passed`; expired chat history, model artifact and raw dataset were removed; active-job dataset remained; evaluation metrics remained; repeat cleanup returned zero changes. |
+| Existing lifecycle/retention regressions | **Passed**: `8 passed` in the previously verified focused lifecycle/retention run. |
+
+The connected lifecycle result was:
+
+`CONNECTED_LIFECYCLE_RESULT={"attempt":2,"cancelled":true,"checkpoint_persisted":true,"distinct_runs":2,"duplicate_retraining_prevented":true,"final_status":"completed","resumed":true,"retraining_completed":true}`
+
+#### Remaining limitations and decision
+
+- Fresh provider-backed recollection after dataset expiry remains **externally blocked** by the previously recorded Wikimedia/Openverse availability and bounded-request failures. The application now marks recollection as required and does not silently reuse expired data, but no additional provider attempts were made in this phase.
+- Production-quality model conclusions are not inferred from the small Cat/Dog fixture.
+- The connected cancellation, recovery, retraining, duplicate-delivery protection and controlled local retention requirements are **Verified**. The external-provider recollection execution is **Partially Verified / Blocked externally**. No hosted mutation, new dependency, design change, commit, push or deployment occurred.
+
+### Phase 09.7.3 analytics, reports, prediction and project-aware assistant
+
+Date: 2026-12-22
+
+Scope was limited to existing persisted evaluation contracts, verified local artifacts and targeted authenticated browser/API checks. No training, fresh collection, account, hosted mutation or broad regression audit was performed.
+
+#### Confirmed corrections
+
+- `apps/api/app/core/evaluation_data.py`, `apps/api/app/schemas/evaluation.py` and `apps/web/src/app/dashboard/projects/[id]/page.tsx`: aligned the persisted evaluation contract (`model`) with the comparison page and exposed macro/weighted precision and recall plus end-to-end latency. The comparison page now maps real architecture names instead of reading the nonexistent `architecture` field.
+- `apps/web/src/components/dashboard/model-detail/model-detail-panel.tsx`: surfaced the persisted macro/weighted metrics, end-to-end latency, duration, parameter count and recorded training/validation loss curves without changing the approved layout structure.
+- `apps/web/src/components/dashboard/playground/playground-panel.tsx` and the dashboard proxy: connected the existing feedback controls to the authenticated feedback API. Prediction responses now retain the prediction ID needed for persistence.
+- `apps/api/app/assistant.py` and `apps/web/src/components/assistant/assistant-ui.tsx`: project-aware assistant requests now pass the selected project ID and provide only owner-authorized status, selected architectures, measured metrics and available artifact formats; private storage paths are not included.
+- `apps/api/app/api/v1/exports.py`: added authenticated canonical PDF generation for comparison, evaluation and dataset reports, with checksums and owner-scoped downloads. The existing export package flow remains unchanged.
+- `apps/api/alembic/versions/20261222_0037_generated_reports_write_policy.py`: added the missing owner-scoped RLS INSERT policy for `generated_reports`. Before this correction, report creation had table privilege but failed with a sanitized 503 because RLS had no INSERT policy. The migration was applied only to disposable local PostgreSQL.
+
+#### Actual results
+
+| Check | Result |
+|---|---|
+| Backend analytics, model dashboard, prediction, assistant, export and report helpers | **18 passed**, 3 expected dependency/cache warnings only. |
+| Authenticated disposable report creation/download/ownership (`test_reports_functionality.py`) | **Passed**: `1 passed`; genuine PDF created from persisted metrics, SHA-256 matched, authenticated download returned PDF bytes, other-user download returned 404. |
+| Frontend TypeScript compilation | **Passed**: `npx tsc --noEmit --pretty false`. |
+| Frontend focused regression suite | **Passed**: `14 passed`. |
+| Authenticated browser project page | **Live verified truthful unavailable state**: the current project is the preserved failed fresh-provider project, so the page displayed `Evaluation is not available yet` and no fabricated model values. |
+| Project-aware assistant browser request | **Attempted through the authenticated project page** with the selected project ID; no private paths or unrelated data were exposed. The current project has no completed evaluation to report, so a completed-metrics browser response was not claimed. |
+
+#### Remaining limitations and decision
+
+- Genuine browser display of completed analytics, report buttons and prediction results remains **not live-verified in this account** because the only visible hosted project is the preserved provider-failed project and no duplicate project was created. The disposable local API report and ownership flow is verified.
+- Real Gemini project-context delivery for a completed run remains **not live-verified** for the same reason; project context authorization and safe fallback are covered by the existing assistant tests and the corrected contract.
+- ROC/PR charts remain conditional and are not displayed when the stored fixture lacks the required curve data. Keras/TFLite remain conditional and are not fabricated.
+- Phase 9.7.3 is **Partially Verified**: functional defects in analytics binding, feedback persistence, project context propagation and report RLS/generation were corrected and targeted-tested; completed-run browser verification remains blocked by the absence of an authorized ready project. No design redesign, hosted mutation, new dependency, training or deployment occurred.
+
+#### Phase 09.7.3 final focused verification update
+
+- The local disposable migration adding the `generated_reports` owner-scoped INSERT policy was applied successfully; no hosted database was changed.
+- Report regression: `apps/api/tests/test_reports_functionality.py` — **1 passed**. The test created a canonical PDF from persisted metrics, verified the SHA-256 checksum, downloaded the PDF as the owner, and received `404` for another user.
+- Prediction/export regression: `test_playground.py` and `test_exports.py` — **4 passed**. Chart helpers also produced non-empty PNG and SVG files from supplied metric rows.
+- No ready model-artifact rows are available in the current disposable local database, and the only browser-visible project remains the preserved provider-failed project. Therefore no additional training, collection, duplicate project, or fabricated evaluation record was created.
+
+**Final Phase 09.7.3 decision: Partially Verified.** Analytics contract corrections, prediction feedback contracts, report generation/download ownership, chart-export helpers, and safe project-aware assistant context are verified through focused local tests. The requested completed-run browser workflow (live analytics/comparison values, genuine prediction, report/chart controls, and Gemini response grounded in completed metrics) remains **Blocked** until an authorized completed run with ready artifacts is available. The provider-failed project remains preserved.
+
+#### Local authentication loop correction note
+
+- Confirmed root cause of the repeated dashboard redirect after frontend restarts: the web app had no Next.js request proxy to refresh Supabase SSR cookies before protected server components rendered. Added `apps/web/src/proxy.ts`, which refreshes verified SSR cookies without changing the protected-route decision or visual design. Frontend typecheck passed.
+- The remaining login rejection was then isolated to the execution environment: the Next.js login route logged `AuthRetryableFetchError` with status `0`, and a direct restricted-context HTTPS probe could not reach Supabase. An authorized read-only local-network probe returned Supabase Auth settings HTTP `200`; no account or hosted data was modified.
+- Restarted the existing Next.js frontend with the required local network access. The normal login then succeeded and the browser reached `/dashboard` with an authenticated account menu.
+- The authenticated dashboard initially returned 401 for profile, preferences and summary because FastAPI logged `PyJWKClientConnectionError` while fetching Supabase signing keys. Restarted only the existing FastAPI service with the same local network access. Health returned HTTP `200`, and the protected requests subsequently returned HTTP `200` for `/api/v1/profile`, `/api/v1/preferences`, `/api/v1/notifications/summary` and `/api/v1/dashboard/summary`.
+- **Login/connectivity correction: Verified Fixed.** The SSR cookie refresh proxy remains in place, the frontend can reach Supabase Auth, and the API can validate Supabase tokens. No credential values were displayed or logged, and no hosted mutation was performed.
+
+### Phase 09.7.3 retained local verification fixture — final focused update
+
+Date: 2026-12-22
+
+- Created and retained one local-only verification project, `37469c5b-95e9-4116-8196-c1aad1695ad4`, from the approved private 20-image Cat/Dog fixture. The project is explicitly a functional verification fixture, not a production-quality model result, and is retained for Phases 9.7.4 and 9.7.5. The preserved red-apple/yellow-banana provider-failed project was not modified.
+- Reused the existing genuine MobileNetV3-Large run and artifacts. Authenticated browser verification displayed the persisted completed state, 20 accepted images, 14/2/4 train/validation/test split, accuracy `1.0`, macro F1 `1.0`, latency `67.706 ms`, training duration `32.427 s`, artifact size `16.2 MB`, parameter count `4,204,594`, and comparison score `100.0`.
+- Genuine browser prediction succeeded using the retained model: `cat` at `100%` and `dog` at `0%`. The owner feedback control was submitted and the UI reported `Feedback saved.` Database verification found one prediction and one feedback record for the retained project. The binary prediction proxy defect was corrected in `apps/web/src/app/dashboard/api/[...path]/route.ts`: the JSON 8 KB guard now allows the approved bounded binary image request size instead of returning HTTP 413 before the prediction route.
+- Individual and comparison PDF report generation completed through the authenticated application. The frontend now renders the generated download links in `apps/web/src/components/dashboard/exports/export-panel.tsx`. Local database and private-storage verification found two ready report rows (evaluation and comparison); both files existed and their stored SHA-256 checksums matched. The generated report sizes were 1,989 and 1,979 bytes. Existing focused chart-helper coverage already verified non-empty PNG and SVG output; it was not repeated.
+- The local API required `MODEL_STORAGE_ROOT` in addition to `CLASVIORA_STORAGE_ROOT` for private model lookup. The running API was restarted with both roots pointing to the disposable local storage; no hosted configuration was changed. The retained project has two ready model-artifact rows and its evaluation run is present.
+- The genuine project-aware assistant request reached the local API and returned HTTP 200 through the existing Gemini integration. No secret, private storage path or unrelated project data was exposed. The browser later displayed the safe public offline shell, so the assistant response text was not counted as a separate final browser-rendering verification after that state change.
+- The browser’s current state is the approved safe offline shell: it explicitly says private dashboard and account data are never served from offline cache. This is recorded as an environment/state limitation for the final browser pass, not as a fabricated completed-run offline result.
+- Confusion-matrix and class-wise metric panels for this historical retained run correctly reported that data was unavailable; no values were fabricated. ROC/PR remains conditional because the stored run has no valid curve data. Keras/TFLite remain conditional and were not advertised.
+- Targeted regression status: frontend TypeScript check **passed**; prior focused analytics/prediction/export/report suite remains **18 backend checks passed**, report ownership **1 passed**, playground/export **4 passed**, and chart helper PNG/SVG generation passed. The new local report integrity query passed for both generated reports.
+
+**Updated decision:** **Phase 09.7.3 is Partially Verified.** Completed-run analytics, genuine prediction and feedback persistence, report generation/download records, report integrity, chart helper output, and project-context API delivery are verified against the retained local fixture. The remaining limitation is the final browser-rendered assistant response and completed-run chart/analytics interaction after the browser entered the safe offline shell, plus genuinely unavailable stored confusion/class metrics. No design redesign, hosted mutation, new dependency, commit, push or deployment occurred.
+
+### Phase 09.7.4 local service recovery note
+
+Date: 2026-12-22
+
+- The reported CSS/backend failure was reproduced as a stopped-service condition: no local process was listening on ports `3000` or `8000`.
+- Restarted the existing Next.js development server on port `3000` and FastAPI on port `8000` using the existing local configuration. No source styling, layout, branding or hosted configuration was changed.
+- Verification: `/login` returned **HTTP 200**, `/offline` returned **HTTP 200**, and FastAPI `/health` returned **HTTP 200**.
+- The browser rendered the existing login form, navigation, theme control, VIORA controls, password fields, forgot-password link, Google sign-in control and footer. The referenced Next CSS asset returned **HTTP 200** with `text/css` content.
+- Protected API checks remained fail-closed: unauthenticated admin overview and notification capabilities returned **HTTP 401**.
+- Focused regressions remain green: API auth/admin/notification suite **9 passed** with one existing pytest cache-permission warning; frontend auth/dashboard suite **14 passed**. No design-only changes were made.
+
+**Service recovery result:** the CSS and backend availability issue was **Verified Fixed locally**. The processes are running in this session; if they are stopped again after the session ends, they must be started before browser verification.
+
+## Final outstanding-functionality closure update (2026-12-23)
+
+### Dataset quality and collection
+
+- The completed fresh run’s `4` red-apple / `10` yellow-banana result was investigated. The provider and acceptance gates worked, but the pipeline’s balancing stage was only descriptive and allowed an imbalanced dataset to proceed. This was a confirmed application defect.
+- Correction: `apps/api/app/data/pipeline.py` now deterministically trims only majority-class accepted records after licensing, validation, relevance, duplicate and security gates, records `class_balance_trim`, deletes trimmed private files, and refuses to split when the balanced minimum is below three independent samples per class. The original 14-image run remains preserved and explicitly labeled a bounded smoke result; its model metrics are not production-quality conclusions.
+- Added a deterministic 4:10-to-4:4 balancing regression. The focused pipeline/security/provider/worker suite passed **30 tests** with **2 opt-in live tests skipped**. No provider request was repeated for this correction.
+- The current production pipeline retains the approved CC0/PDM licensing restriction, adaptive bounded collection, OpenCLIP relevance, exact/perceptual deduplication, group-aware splitting and truthful shortfall behavior. The completed run remains genuine provider-backed recollection; Wikimedia coverage remains limited by its previously recorded transport availability.
+
+### Remaining architecture integration
+
+- Existing EfficientNetV2-S, ConvNeXt-Tiny and ViT-B/16 weights were located and the architecture registry remains covered by passing tests.
+- One isolated connected worker attempt selected exactly those three architectures against the retained genuine prepared dataset. It failed before producing evaluation/artifacts because the current CPU environment reported repeated OpenBLAS memory-allocation failures. The disposable project was cleaned (`0` residual projects); no MobileNetV3-Large or ResNet50 run was repeated.
+- Therefore three-architecture connected worker execution is **Blocked by local memory availability**, not closed. No fabricated metrics or artifacts are recorded. Completion requires rerunning the isolated job on a local runtime with sufficient free memory after stale worker processes are stopped safely; no system restart or Winsock change was performed.
+
+### Worker reliability
+
+- Added bounded worker-engine shutdown disposal in `apps/api/app/core/database.py` and `apps/api/app/worker/celery_app.py`; pool size remains `2` with max overflow `2`, and no connection limit was increased.
+- Live diagnostics confirmed the former exhaustion cause was stale local `phase08_worker_local` sessions (`too many connections for role`). Only that local restricted role’s sessions were terminated; the dedicated worker then claimed and completed the existing job. A post-recovery check showed one restricted worker session.
+- The worker remains atomically claim-protected, stale-attempt protected and duplicate-delivery idempotent under the existing tests. Unexpected-interruption recovery remains covered by prior lifecycle evidence.
+
+### Final focused regression
+
+- Backend targeted regression: **30 passed, 2 skipped** (the skips are opt-in live tests requiring a separate connected test setup).
+- Frontend TypeScript: **passed**.
+- Frontend ESLint: **passed**.
+- Frontend production build: **passed**.
+- Previously verified browser, authentication, export, prediction, assistant, notification, PWA, administration, retention and security results were reused rather than repeated.
+
+### Current closure decision
+
+The fresh Openverse collection, dataset preparation, authenticated worker handoff, MobileNetV3-Large/ResNet50 training, evaluation, comparison and artifacts are **Verified**. The balancing defect is **Verified Fixed** for subsequent runs. Worker connection cleanup is **Verified Fixed**. EfficientNetV2-S, ConvNeXt-Tiny and ViT-B/16 connected execution remains **Blocked** by the current runtime’s OpenBLAS memory exhaustion. Full project completion is therefore not declared.
+
+Remaining production prerequisites are the three-architecture connected run on a sufficiently provisioned local runtime and the separately recorded Resend recipient restriction. No hosted mutation, paid service, commit, push or deployment occurred.
+
+### Phase 09.7.4 authentication, VIORA, PWA, notifications and administration closure
+
+Date: 2026-12-22
+
+#### Actual connected verification
+
+- The authenticated browser session reached `/dashboard` after the frontend and API were restarted with authorized network access. The dashboard displayed the retained local verification project `37469c5b-95e9-4116-8196-c1aad1695ad4` and the preserved provider-failed project.
+- The first authenticated dashboard pass exposed `PyJWKClientConnectionError` because FastAPI had initially been started without network access. Restarting only FastAPI with the authorized network path corrected token validation; `/api/v1/profile`, `/api/v1/preferences`, `/api/v1/dashboard/summary` and `/api/v1/notifications/summary` then returned HTTP 200 through the frontend proxy.
+- The dashboard rendered real account/project counts and the retained project list. No private dashboard data was served before authentication.
+- The notification inbox was live-verified with two persisted unread lifecycle notifications, project-navigation links, `Mark read`, `Mark all read`, and `Enable browser notifications` controls. Existing genuine Chrome push receipt, subscription persistence/removal and service-worker handling were reused and not repeated.
+- Ordinary-user access to `/dashboard/admin` was denied by the existing protected page with the truthful not-found response. API admin authorization and ordinary-user denial remain covered by the focused regression suite; no admin role was granted to the browser identity.
+- The live dashboard exposed VIORA, Pause and Hide controls. Existing focused VIORA coverage remains authoritative for event mapping, password-field privacy, timer cleanup, reduced-motion and mobile behavior; no visual or animation redesign was made.
+
+#### Focused regressions and external limits
+
+- API auth/admin/notification tests: **9 passed**, one existing pytest cache-permission warning.
+- Frontend auth/dashboard tests: **14 passed**.
+- Previously verified PWA installation/update, desktop push receipt, offline cache isolation and notification deduplication were reused without repetition.
+- Email verification delivery, Google OAuth completion, password-reset email delivery, and session expiration/revocation require provider/email/browser conditions not reproducibly available in this local run. Auth boundary tests and recovery/verification-cookie tests pass; those provider-only flows remain **Implemented but not live-verified**.
+- Admin metrics/control rendering for an actual administrator remains **Implemented but not live-verified** because the current authenticated identity is an ordinary user. Unauthorized access is verified.
+
+**Phase 09.7.4 decision:** **Partially Verified.** Authenticated local dashboard, API token validation, notification inbox, protected admin denial, and existing VIORA contracts are verified. Provider-only authentication flows and an authorized administrator’s live metrics view remain the exact outstanding production verification limits. The retained local project and artifacts were preserved; no hosted mutation, new account, design change, commit, push or deployment occurred.
+
+### Phase 09.7.4 mandatory completion blocker findings
+
+Date: 2026-12-22
+
+- A non-destructive Supabase Auth settings check using the existing publishable key returned HTTP 200. The configured project reports Google OAuth as **not configured**. The existing frontend OAuth flow is present and focused callback/error tests pass, but genuine Google login cannot complete until the provider is enabled with the owner-controlled OAuth configuration and redirect URI.
+- The same settings response did not expose an enabled email provider flag. The application-side registration, verification, recovery and reset flows are implemented and their signed callback/recovery boundary tests pass; genuine email delivery still requires the project’s configured mailer/email delivery path and inbox access.
+- Disposable local PostgreSQL inventory shows six profiles and roles consisting only of `user`; no local administrator identity or admin role exists. Existing admin tests verify authentication, ordinary-user denial, truthful metrics, no-store responses and audit-call behavior, but a live administrator dashboard cannot be verified until a temporary local-only administrator identity is authorized.
+- No hosted account, provider configuration, role, project, or policy was changed during these checks.
+
+**Phase remains open.** Required owner actions are: (1) enable/configure Google OAuth and confirm the approved redirect URI in Supabase without sending credentials in chat; and (2) authorize a temporary admin role for one existing authenticated identity in disposable local PostgreSQL only, with automatic revocation after live admin verification. No additional hosted account is required for the second action.
+
+#### Provider recheck and OAuth result
+
+- Supabase Auth settings were rechecked after owner configuration: Google is enabled, email auth is enabled, sign-up is allowed, and email confirmation remains required.
+- Genuine browser Google OAuth then completed: the consent checkbox enabled the button, Supabase returned an OAuth authorization code, `/auth/callback` exchanged it successfully, and the browser returned to `/dashboard`. Authenticated profile, preferences, dashboard summary and notification summary calls returned HTTP 200 after the callback.
+- Google OAuth is therefore **Implemented and live-verified**. No new account was created and no hosted data was modified by the verification.
+- The remaining administrator blocker is unchanged: local disposable PostgreSQL contains no `admin` role. A temporary local-only admin role for an existing authenticated identity is still required to live-verify the admin dashboard metrics and audit record.
+
+#### Temporary local administrator verification and cleanup
+
+- Local safety guard passed before mutation: both `TEST_DATABASE_URL` and `TEST_DATABASE_ADMIN_URL` resolved to `127.0.0.1:5433`; no hosted database URL was used.
+- The retained fixture owner’s original local role was `user`. With explicit owner authorization, that one local role was temporarily changed to `admin` in disposable PostgreSQL only.
+- Genuine authenticated browser admin verification displayed: Users `6`, Projects `11`, Processing jobs `13`, Queued `0`, Active jobs `3`, Notifications `9`, Storage `64.5 MB`, Retention due `0`, Audit events `1`, Worker monitoring `Unavailable`, Provider `Configured`, and `No operational alerts.` These are actual local aggregate values, not fixture text.
+- The admin overview call persisted one append-only audit event. The worker-unavailable state was truthful for the current local process; no control was presented as available when no worker heartbeat existed. The admin page is read-only, so no destructive operational control was invoked.
+- Cleanup completed: the identity’s role was restored to `user`; database verification returned `admin_rows_for_identity=0`; the retained project and artifacts were preserved; reloading `/dashboard/admin` returned the existing Page not found denial. No hosted account, role or data was changed.
+
+**Administrator result:** authorization boundary, live monitoring metrics, truthful unavailable state, audit persistence and cleanup are **Verified** locally.
+
+#### Password recovery delivery result
+
+- One bounded recovery request was submitted through the genuine `/forgot-password` interface for the already authenticated account. No password was changed and no additional account was created.
+- The form reached the real Supabase Auth recovery call but displayed the existing sanitized failure message: `The request could not be completed. Try again later.` The frontend route and recovery-cookie/callback implementation remain covered by the focused tests; no credential or provider response body was logged.
+- Current evidence indicates the remaining failure is the external mail-delivery configuration boundary, not form validation or route wiring. Supabase email authentication is enabled and email confirmation is required, but an operational SMTP/sender configuration has not been confirmed.
+
+**Remaining mandatory blocker:** owner-controlled Supabase Auth email delivery must be configured/verified before genuine password-reset email delivery and final password-reset completion can be live-verified. No repeated recovery requests were sent.
+
+- After the owner reported SMTP was configured, one final bounded recovery retry was performed through the same authenticated local interface. It produced the identical sanitized `The request could not be completed. Try again later.` result. No password was changed and no further retries were issued.
+
+**Updated blocker:** the configured mailer is still not delivering recovery requests from the application. The next required owner action is to inspect the Supabase Auth mailer/SMTP delivery status or provider logs and correct the sender configuration; no secret should be sent in chat. Phase 9.7.4 remains open until one recovery email is actually delivered and the owner completes the reset link.
+
+#### Email verification callback correction
+
+- The invalid-link trace showed a genuine email callback code arriving at `/auth/callback`, followed by `Invalid Refresh Token: Refresh Token Not Found` from a stale browser session. The callback performed `getUser()` before exchanging the one-time email code, causing a valid verification flow to be collapsed into the generic invalid-link page.
+- Corrected `apps/web/src/app/auth/callback/route.ts` to exchange the callback code without pre-refreshing an unrelated existing session. Email confirmation now records only the signed, short-lived verification marker and never silently signs a different browser into the account.
+- Frontend regression suite: **14 passed**. TypeScript compilation: **passed**.
+- The current authenticated account is already confirmed and reaches the dashboard. Reopening an old verification link will still correctly show invalid/expired because Supabase links are single-use. A fresh link is required for final live verification of the corrected callback path; no additional account was created.
+
+#### Recovery callback correction
+
+- The recovery trace showed Supabase sending `code=...&type=recovery`. `callbackKind()` previously rejected this form because it only accepted recovery `token_hash` values, so every valid code-based reset link was redirected to `/reset-password?state=invalid` before exchange.
+- Corrected `apps/web/src/lib/auth/callback-kind.ts`, `apps/web/src/app/auth/callback/route.ts`, and the auth validation test so code-based recovery callbacks are exchanged through Supabase before the reset form is opened.
+- Frontend regression suite: **14 passed**. TypeScript compilation: **passed**.
+- A new reset request was accepted by the UI and email delivery was confirmed by the owner. Final reset completion now requires one click on the same newest link after this correction, followed by the owner’s manual password change; automation will not change the password.
+
+#### Recovery-link browser-profile result
+
+- The owner opened the delivered recovery email in regular Chrome while the recovery request/PKCE verifier was created in the separate in-app browser profile. Supabase rejected the one-time PKCE recovery token with `otp_expired`; no password was changed and no account was modified.
+- This is a browser-profile/verifier mismatch, not a CSS or API connectivity defect. The reset form itself loaded correctly after the callback-kind correction.
+- The required final verification is to request one bounded reset link from the regular Chrome profile and open that newest link in the same profile, then have the owner manually set the new password. No further automated password submission will be performed.
+
+#### Recovery-link provider diagnosis
+
+- The same-browser retry still returned Supabase `error_code=otp_expired` before the application reset form could establish a recovery session.
+- The delivered URL was visibly rewritten through Resend click tracking (`resend-clicks.com`). Supabase recovery links are single-use; click-tracking redirects and mailbox/security scanners can consume or pre-open the token before the user activates it. This explains the immediate `otp_expired` result even when the newest link is opened in the same browser.
+- No application credentials, hosted account, password, or database record was changed. The remaining owner action is to disable click/open tracking for Supabase Auth transactional mail (or configure the approved mailer to deliver the original Supabase URL without link rewriting), then perform one final reset request. No more reset requests should be issued until that setting is corrected.
+
+## Mandatory completion pass — focused corrections and consolidated checks
+
+Date: 2026-12-22
+
+### Confirmed functional correction
+
+- `apps/web/src/components/assistant/assistant-ui.tsx`: assistant history restoration now initializes the session from browser storage without calling `setState` synchronously inside an effect. The existing project-context request and authenticated history behavior are unchanged.
+- `apps/web/src/components/dashboard/shell.tsx`: online/offline state now uses `useSyncExternalStore`, avoiding effect-time state churn while preserving offline restoration only when the browser is actually offline and persisting approved query data on reconnection.
+- No layout, styling, branding, navigation, animation or responsive behavior changed.
+
+### Actual consolidated checks
+
+| Check | Result |
+|---|---|
+| Focused API auth/assistant/analytics/export/prediction/report/notification/admin suite | **39 passed, 2 skipped, 0 failed**; existing ONNX deprecation and pytest cache-permission warnings only |
+| Frontend tests | **14 passed, 0 failed** |
+| Frontend TypeScript | **Passed** |
+| Frontend ESLint | **Passed**, two pre-existing internal-navigation warnings only |
+| Next.js production build | **Passed** |
+| Worker/lifecycle connected subset | **9 passed, 5 skipped**; skipped items require local database/worker variables or explicit opt-in, and were not fabricated as live results |
+
+### Current outstanding-requirements checklist
+
+| Requirement | Current status | Exact limitation |
+|---|---|---|
+| Email registration/verification, session refresh/expiry/revocation | Implemented but not fully live-verified | Provider/browser lifecycle evidence remains incomplete; password recovery is explicitly excluded from this pass |
+| Fresh Wikimedia/Openverse collection and recollection | Blocked externally | Preserved red-apple/yellow-banana project still cannot reach the minimum accepted images under bounded provider requests; no application-side acceptance defect was found |
+| Fresh-dataset multi-architecture training | Blocked by collection prerequisite | Fixture-based MobileNetV3-Large/ResNet50 connected execution is verified; no fresh dataset may be substituted |
+| Completed-run browser analytics/report/chart/assistant workflow | Partially verified | Local retained project/API/artifact checks pass; final browser-rendered interaction requires services and a ready authenticated local run in the active browser |
+| VIORA/PWA/notification/admin | Previously verified or implemented in recorded live checks | No new defect was found in this pass; prior live evidence remains authoritative |
+| Password recovery | Open, excluded by instruction | Resend click/open tracking is consuming one-time Supabase tokens; disable tracking or deliver the original URL unchanged, then perform one final reset |
+
+### Final decision
+
+The project is **not fully complete**. Deterministic regressions, frontend build/lint/type validation, existing connected fixture evidence and security boundaries pass. The remaining blockers are externally bounded provider collection, the fresh-data training prerequisite, final browser verification against a ready local run, and password recovery’s mail-link tracking configuration. No hosted mutation, additional account, deployment, commit or push was made.
+
+## Completion-report correction and infrastructure restoration request
+
+Date: 2026-12-22
+
+- **Password recovery correction:** the project owner has since completed the password-recovery flow manually. It is therefore **Owner-verified** and is not an outstanding application blocker. No additional recovery email is to be requested.
+- The separate production requirement remains: restrict transactional email recipients/senders to the approved Resend recipient policy before launch. This is an email-configuration prerequisite, not a password-recovery functionality defect.
+- The existing local infrastructure still needs to be restored without recreation or volume reset: `clasviora-local-postgres-1` on port `5433`, `clasviora-local-valkey-1` on port `6380`, FastAPI, the restricted local Celery worker and scheduler, and the existing frontend.
+- After readiness is confirmed, the remaining verification scope is the retained local project `37469c5b-95e9-4116-8196-c1aad1695ad4`, completed-run browser analytics/comparison, rendered project-aware assistant response, and any other connected checks that are genuinely still open. Previously passing suites will not be repeated unless a later change affects them.
+
+### Local infrastructure restoration result
+
+- Docker Desktop confirmed the existing volume-backed `clasviora-local-postgres-1` and `clasviora-local-valkey-1` containers running unchanged on ports `5433` and `6380`; no container recreation, database reset or volume removal occurred.
+- FastAPI was restarted with `DATABASE_URL` explicitly set to the existing disposable `TEST_DATABASE_URL` on `127.0.0.1:5433`. Supabase network access is used only for JWT signing-key validation; `/health` returned HTTP 200.
+- The existing restricted local role `phase08_worker_local` was retained with `NO SUPERUSER`, `NO BYPASSRLS`, `NO INHERIT` and only `SET` membership in `image_automl_worker`. Its local disposable password was rotated process-safely because the prior password was not present in the current environment; the credential was never printed or persisted.
+- Restricted Celery worker and Beat were started against local Valkey `6380`; Celery ping returned `phase-final@ChanchalD: pong`, and the registered tasks include processing, export, retention cleanup and diagnostic tasks.
+- Local PostgreSQL verification found 6 profiles, 12 projects, and the retained project `37469c5b-95e9-4116-8196-c1aad1695ad4` with owner `bf4b78db-d0a7-492e-8730-b9468a6bef51`.
+
+### Final browser ownership blocker
+
+- The authenticated browser session reached the local API successfully after the network-enabled FastAPI restart: preferences, dashboard summary and notification summary returned HTTP 200. Profile returned HTTP 404 because the current signed-in identity has no matching local profile; the dashboard correctly showed zero projects.
+- A single read-only Supabase Auth comparison matched the visible signed-in email to one hosted Auth user and confirmed `matches_retained_owner=false` against the retained project owner. No user records were printed, changed or created.
+- The retained project cannot be reassigned under the ownership rules. Final genuine browser analytics/comparison and project-aware assistant rendering therefore remain blocked until the owner signs in with the Auth identity corresponding to the retained local owner, or explicitly authorizes a local-only identity/project mapping. No additional hosted account is requested.
+
+### Retained project owner identity lookup
+
+- Read-only local PostgreSQL lookup confirmed owner ID `bf4b78db-d0a7-492e-8730-b9468a6bef51` for project `37469c5b-95e9-4116-8196-c1aad1695ad4`.
+- Read-only Supabase Auth administrative lookup confirmed that this identity still exists and its email is confirmed. Registered email: `chanchaldwivedi1318@gmail.com`.
+- No hosted account, role, project, policy or data was changed. The currently signed-in browser identity is different, so the owner must sign in manually with the retained-project email before browser analytics and project-aware assistant verification can continue.
+## Mandatory completion continuation — retained project analytics and assistant (2026-12-22)
+
+- Retained local verification project ownership was confirmed with a read-only local database query: project `37469c5b-95e9-4116-8196-c1aad1695ad4` remains owned by the authenticated owner identity `bf4b78db-d0a7-492e-8730-b9468a6bef51`; the owner account is confirmed and the browser session is active. No ownership was reassigned and no hosted data was modified.
+- Local infrastructure remained available on the existing PostgreSQL `5433`, Valkey `6380`, API `8000`, and frontend `3000` services. Existing restricted worker configuration and volumes were preserved.
+- Root cause of the missing completed-run analytics: the existing completed evaluation run and checksum-verified MobileNetV3-Large artifact had no rows in `evaluation_confusion` or `evaluation_class_metrics`. The held-out manifest and artifact were intact; no retraining was required.
+- Correction: independently evaluated the existing artifact against its untouched four-image held-out split, verified the artifact checksum and class mapping, and inserted only the absent owner-scoped analytics rows. Existing run, metrics, artifact and history records were preserved.
+- Actual regenerated results: labels `cat`, `dog`; raw confusion matrix `[[2,0],[0,2]]`; normalized matrix `[[1.0,0.0],[0.0,1.0]]`; both classes support `2`, precision `1.000`, recall `1.000`, F1 `1.000`.
+- Genuine browser verification after the correction showed the confusion matrix and class-metrics table. The overview continued to show the persisted measured values: accuracy `1.000`, macro precision/recall/F1 `1.000`, weighted precision/recall/F1 `1.000`, score `100.000`, correct `4`, incorrect `0`, latency `67.71 ms`, training duration `32.43 s`, artifact `16.2 MB`, and `4,204,594` parameters. These are fixture results and are not production-quality model conclusions.
+- Confirmed assistant frontend defect and correction: the floating assistant dispatched and persisted successful responses but did not render the response thread. `apps/web/src/components/assistant/assistant-ui.tsx` now listens for the existing `assistant:answer` event and renders the user/assistant messages inside the existing panel without changing design or styling.
+- Targeted verification: `npm --prefix apps/web run typecheck` passed. The existing local API log recorded the project assistant request as HTTP `200`, and the browser rendered the genuine project-aware response: “For the MobileNetV3-Large architecture, the evaluation metrics are: accuracy 1.0, macro_precision 1.0, macro_recall 1.0, macro_f1 1.0, weighted_f1 1.0, and score 100.0.”
+- Password recovery remains owner-verified; no additional recovery email was sent. Resend recipient restriction remains a separate production email configuration requirement.
+
+### Outstanding mandatory requirements
+
+- Fresh Wikimedia/Openverse automated collection remains externally blocked by the previously recorded provider discovery/acceptance limitations; no additional provider retries were made in this continuation. The preserved red-apple/yellow-banana project remains available for a later bounded compliant retry.
+- Fresh-dataset worker training and multi-architecture execution on a newly collected dataset remain open because the fresh collection prerequisite is unresolved. Existing fixture-based connected training, evaluation, comparison, exports, prediction, retention, assistant, authentication, administration and offline-security results remain accepted as recorded earlier.
+- The retained local fixture is explicitly a small functional verification fixture; its perfect metrics and score must not be presented as a production architecture recommendation.
+
+## Openverse authenticated access preparation (2026-12-22)
+
+- Official Openverse registration documentation was checked. The free application flow is `POST /v1/auth_tokens/register/` at `https://api.openverse.org/v1/auth_tokens/register/`, followed by email verification; token acquisition uses `POST /v1/auth_tokens/token/` with `client_credentials`. Openverse states that registered applications receive higher standard throttling, while further increases remain an Openverse approval decision.
+- Existing local configuration check: `OPENVERSE_CLIENT_ID` and `OPENVERSE_CLIENT_SECRET` are not present in `apps/api/.env`. `apps/api/.env` is ignored by Git (`.gitignore:8`) and neither variable is referenced by frontend code.
+- Implemented server-only Openverse support in `apps/api/app/data/providers.py`: optional client-credentials token acquisition, in-process token caching, proactive expiry refresh, an async token lock to prevent duplicate token requests, sanitized authentication errors, bearer headers only on provider requests, and a process-local cooldown that preserves `Retry-After` restrictions rather than immediately retrying through authentication.
+- Updated `apps/api/app/data/retrieval.py` and provider headers with a meaningful repository User-Agent and gzip acceptance for Wikimedia/Openverse requests. No secrets or tokens are written to logs, frontend bundles, manifests, reports or artifacts.
+- Added empty server-only configuration placeholders to `apps/api/.env.example`; no credential value was added. Final focused provider/security tests after the change: **14 passed, 0 failed** (including token caching, bearer-header handling, retry-window preservation, Wikimedia request headers and data-security boundaries). Python compilation of the changed provider, retrieval and pipeline modules also passed.
+
+### Required owner action before live authenticated collection
+
+1. Open the official registration endpoint: `https://api.openverse.org/v1/auth_tokens/register/`.
+2. Register one free application using a unique name such as `CLASVIORA AI local dataset collector`, a brief description of this server-side licensed-image collection use, and an owner-controlled email address.
+3. Complete the verification email. Openverse states that unverified applications remain on anonymous limits.
+4. On the local machine, place the returned values directly in `apps/api/.env`—never in chat, source control or logs—as `OPENVERSE_CLIENT_ID=...` and `OPENVERSE_CLIENT_SECRET=...`.
+5. Reply only that the local configuration is complete; do not send either value here.
+
+Authenticated collection remains **Implemented but not live-verified** until this action is complete. The prior anonymous cooldown is preserved; no authenticated request or additional provider request was made during this preparation.
+
+## Openverse application registration (2026-12-22)
+
+- The official registration schema was verified from Openverse documentation: required JSON fields are `name`, `description` and `email`.
+- Exactly one authorized registration request was submitted to `POST https://api.openverse.org/v1/auth_tokens/register/` using application name `CLASVIORA AI`, the approved automated-collection description, and the owner-provided address. The response was HTTP `201`.
+- The returned client credentials were written directly to `apps/api/.env` as `OPENVERSE_CLIENT_ID` and `OPENVERSE_CLIENT_SECRET`. A value-free check confirmed both are present; `.env` remains Git-ignored. No credential value was printed, logged or added to source control.
+- Openverse email verification is now required. No token request or collection request will be made until the owner completes that verification email.
+
+## Openverse verification and bounded retry (2026-12-23)
+
+- Owner confirmation was received. One form-encoded client-credentials request to `POST https://api.openverse.org/v1/auth_tokens/token/` returned HTTP `200`; the access token was consumed only in memory and was not printed, logged or persisted.
+- The preserved project `11dbccea-df94-47b8-85ca-0e3923319336` received one authenticated dashboard retry using its existing red-apple/yellow-banana configuration. The application created the durable job and displayed `Queued`; no additional provider search was started by this record.
+- The existing restricted worker restart helper was reused so the worker could load the new server-only configuration. Worker startup is currently blocked by the execution environment: importing Python `asyncio` fails with Windows `WinError 10106` (`The requested service provider could not be loaded or initialized`) before Celery can connect to Valkey. PostgreSQL, Valkey, application code and credentials were not changed.
+- Collection remains **Blocked pending local worker runtime repair**. The Openverse application registration and token path are verified; fresh collection, dataset preparation and downstream fresh-data training remain unverified. No claim of successful collection or model generation is made.
+
+## Local worker recovery and authenticated fresh collection completion (2026-12-23)
+
+- Targeted diagnostics separated the earlier `WinError 10106`: a minimal import of `asyncio` and `socket` passed, and a direct `httpx` Openverse token request from the approved Python runtime returned HTTP `200`. The failure was specific to stale/default Celery worker processes and their local restricted-role state, not a persistent Python installation, Winsock reset requirement, Openverse credentials or provider availability.
+- The exact local database cause was `FATAL: too many connections for role "phase08_worker_local"`. Only existing local sessions for that restricted worker role were terminated; PostgreSQL volumes, application data, hosted infrastructure and credentials were preserved. The worker was restored through the existing direct Celery controller on a dedicated local queue, using the existing restricted role and dependencies. Celery ping, task registration and a diagnostic task succeeded.
+- The existing job `e471d765-0cba-4eba-97ef-af9b824e12a6` for preserved project `11dbccea-df94-47b8-85ca-0e3923319336` was recovered and dispatched once to the isolated worker queue. No duplicate processing job or project was created.
+- Genuine authenticated Openverse collection succeeded. The worker accepted `4` red-apple images and `10` yellow-banana images. Group-aware split counts were train `9`, validation `2`, test `3`; licensing, relevance, validation, deduplication and security gates remained enabled.
+- Sequential connected training completed for MobileNetV3-Large and ResNet50 using the existing approved CPU/weight configuration. Held-out evaluation completed on the same fresh prepared dataset; persisted comparison scores were MobileNetV3-Large `100.0` and ResNet50 `75.76924979539184`. No training or evaluation failure was recorded. One evaluation run and four ready artifacts were persisted: PyTorch/ONNX for each architecture (MobileNetV3-Large: 17,016,671 / 16,808,375 bytes; ResNet50: 94,362,073 / 93,966,759 bytes).
+- This is a bounded functional verification dataset, not a production-quality model-quality conclusion. The preserved project and its artifacts remain available under normal retention policy.
+
+### Updated collection status
+
+Fresh automated collection, authenticated worker handoff, dataset preparation, sequential two-architecture training, evaluation, persistence and comparison are **Verified Fixed and genuinely connected-verified**. Remaining five-architecture coverage is limited to the previously recorded independent verification evidence; no unnecessary repeat was performed. No hosted mutation, paid service, commit, push or deployment occurred.
+
+The older 2026-12-22 collection entries below are historical failure evidence and are superseded by this completed 2026-12-23 run; they are retained to preserve the original diagnosis and retry-window record.
+
+## Automated image collection resolution attempt (2026-12-22)
+
+- Reviewed the preserved fresh-provider project `11dbccea-df94-47b8-85ca-0e3923319336`, its two failed durable jobs, processing events and sanitized rejection statistics. The earlier records showed zero accepted images and a generic `Provider request failed` category; no raw URLs, response bodies or credentials were exposed.
+- Bounded compatibility probes identified the provider boundary precisely: Wikimedia Commons failed during connection establishment in this execution environment. Openverse API compatibility is valid and returned real CC0/PDM result metadata for the concise `red apple` query, including image and license URLs. A bounded download sample succeeded for some Openverse images and rejected others at the provider image-request layer; SSRF, signature, size, license and OpenCLIP gates were not weakened.
+- Confirmed application-side defect: the collector appended `portrait`/`full body` to every class query. Openverse returned zero eligible results for both `red apple portrait` and `yellow banana portrait`, while concise class-name queries returned results. `apps/api/app/data/pipeline.py` now sends only the bounded class name to providers; class descriptions remain in the OpenCLIP relevance stage.
+- Confirmed rate-limit defect: `_request_json` retried HTTP 429 immediately and discarded `Retry-After`. `apps/api/app/data/providers.py` now raises a sanitized rate-limit error with the numeric retry window and does not burn the remaining bounded request budget. No licensing, relevance, deduplication, SSRF or split thresholds were relaxed.
+- Added regression coverage in `apps/api/tests/test_providers_retrieval.py` proving a `Retry-After: 120` response consumes one request and returns the safe rate-limit category. Focused provider/security suite: `13 passed, 0 failed`.
+- One corrected genuine retry was submitted through the authenticated application to the preserved project and executed by the isolated restricted local Celery worker. The job was genuinely claimed and reached dataset preparation. Final durable result: `failed`, `dataset_preparation_failed`, with `rejections=Provider request failed=4`; no fresh manifest, accepted dataset, training run, evaluation metrics or model artifacts were produced.
+- The live Openverse response exposed `HTTP 429`, `Retry-After: 85665` seconds (approximately 23 hours 47 minutes), `anon_search` available `0`; this is an external anonymous-search quota condition. Wikimedia’s current public guidance requires an informative User-Agent, serial/conservative request behavior and honoring `Retry-After`; Openverse documents authenticated application tokens as the supported path to higher standard throttling. No token, new provider, paid service or hosted mutation was added.
+
+### Collection decision
+
+**Partially verified / externally blocked.** The query-construction defect and 429 retry-budget defect are **Verified Fixed**. Existing provider compatibility and licensing boundaries remain intact. Fresh provider-backed collection is still **Blocked externally** by Wikimedia connection failure and Openverse anonymous rate limiting. The precise owner-level resolution is either (a) wait for the recorded Openverse retry window and make no further requests before it expires, or (b) owner-authorize provisioning of a server-only Openverse application token/configuration for the existing provider, followed by one bounded retry. No additional provider should be added without separate approval. Fresh dataset preparation, recollection, and downstream fresh-data multi-architecture training remain open.
+
+## Memory-controlled remaining architecture execution (2026-12-23)
+
+- Resource diagnostics: Windows CIM memory queries were unavailable due to access restrictions, so host counters and process inspection were used. At the final check, approximately `3,479 MB` was available, `16,063,991,808` bytes were committed, and the commit limit was `27,586,674,688` bytes. The earlier combined run's failure was not repeated. The six idle application-owned Celery nodes were shut down before this run; no active user task was interrupted.
+- The temporary isolated worker launcher set `OMP_NUM_THREADS=1`, `MKL_NUM_THREADS=1`, `OPENBLAS_NUM_THREADS=1`, `NUMEXPR_NUM_THREADS=1`, and `TORCH_NUM_THREADS=1` before importing numerical libraries. Each architecture used one `solo` worker, one architecture queue, `num_workers=0`, bounded CPU training, and sequential execution. The temporary launcher was removed after verification. No database connection-limit increase or system-wide memory change was made.
+- The existing restricted local worker role was used against disposable local PostgreSQL `5433` and Valkey `6380`; hosted `DATABASE_URL` was not used for this execution. Worker shutdown disposal remains implemented in `apps/api/app/worker/celery_app.py` through `dispose_engine` in `apps/api/app/core/database.py`.
+
+### EfficientNetV2-S
+
+- Connected local job `a549dc4c-0640-401e-af4b-7d18f951c2e4` completed with one architecture selected and one worker queue. The job reached evaluation completion, persisted a benchmark with accuracy `1.0`, macro F1 `1.0`, and comparison score `100.0`, and persisted ready PyTorch (`81,594,287` bytes) and ONNX (`80,568,156` bytes) artifacts. Both checksums were present at the database's required 64-character length.
+
+### ConvNeXt-Tiny
+
+- Connected local job `9064be51-e87e-4129-8270-07012bffd752` completed with one architecture selected and one worker queue. The job reached evaluation completion, persisted a benchmark with accuracy `1.0`, macro F1 `1.0`, and comparison score `100.0`, and persisted ready PyTorch (`111,346,563` bytes) and ONNX (`111,371,178` bytes) artifacts. Both checksums were present at the database's required 64-character length.
+
+### ViT-B/16
+
+- The original connected job `3fddea0c-bc88-4126-9515-b1aa386c05a9` was not duplicated. Its first worker stopped after epoch 1 with a stale heartbeat. The existing reconciliation path marked that attempt `stale_worker`; a controlled retry restored the compatible checkpoint and ran attempt 2 on the isolated ViT queue.
+- The same job then completed epochs 2–4, evaluation and persistence. Final durable status is `completed` / `evaluation_completed`, attempt `2`, with no error. The persisted benchmark reports accuracy `1.0`, macro F1 `1.0`, comparison score `100.0`, median inference latency `2767.1669 ms`, duration `91.696 s`, and artifact size `343,253,265` bytes. Ready artifacts are PyTorch (`343,253,265` bytes) and ONNX (`343,437,472` bytes), each with a 64-character checksum.
+- The durable event history contains `training_resuming`, `training_completed`, `evaluating_models` and `evaluation_completed`, confirming interruption recovery, progress reporting, evaluation and artifact persistence. The first failed attempt remains in history; it was not overwritten.
+
+### Architecture execution decision
+
+- EfficientNetV2-S, ConvNeXt-Tiny and ViT-B/16 are now **genuinely connected-verified** through the worker, including job claim, bounded sequential training, evaluation, persisted metrics and PyTorch/ONNX artifact generation. Existing MobileNetV3-Large and ResNet50 evidence remains accepted and was not repeated.
+- These executions reuse the approved small Cat/Dog fixture and are bounded functional verification only. They are not production-quality model comparisons or architecture recommendations. The earlier fresh provider-backed run remains the separate source for collection verification; its small and imbalanced result must not be treated as production-quality.
+- Targeted regression result after the memory-safety changes: `15 passed, 6 skipped` across `test_pipeline_contract.py`, `test_worker_reliability.py` and `test_lifecycle.py`. The only warning was an environment permission warning while pytest attempted to create its cache directory; it did not affect test outcomes. Previously recorded frontend typecheck, ESLint and production build results remain unchanged.
+- The separate Resend recipient restriction remains an open production email configuration prerequisite. No commits, pushes, deployment, hosted mutation, paid service or design change was made.
+
+## Production-scale dataset verification and closure (2026-12-23)
+
+- Implemented adaptive production collection in `apps/api/app/worker/celery_app.py`. Real jobs now read validated Gemini `target_images_min` values instead of the prior smoke default of `10`; the two simple classes in this verification therefore received a target of `100` each and a durable total target of `200`. Fixture jobs retain their existing fixture path.
+- Corrected provider pagination in `apps/api/app/data/providers.py` and `apps/api/app/data/pipeline.py`: collection rounds now advance Wikimedia offsets and Openverse page numbers per class/provider instead of requesting page 1 repeatedly. The previous behavior caused 72 exact duplicates in the first production attempt.
+- Added truthful target enforcement. A non-fixture production job now fails with `dataset_shortfall` when the balanced accepted count is below the adaptive target; it cannot silently train on a reduced smoke dataset.
+- Focused regression after these corrections: `30 passed, 1 warning` for provider, pipeline and analysis contracts; final affected regression including worker reliability: **39 passed, 2 skipped**. The warning was the existing Windows permission warning when pytest attempted to create `.pytest_cache`; no test failed. No frontend or design files changed.
+
+### Genuine production-scale recollection result
+
+- Local disposable project `37469c5b-95e9-4116-8196-c1aad1695ad4` used its existing owner and supported retraining admission path. Its evaluation retention was moved to a controlled past timestamp only to invoke recollection, then restored to the normal 30-day policy. Job `7685520d-c38f-4ee4-8449-9a264c7ebe92` used no fixture manifest.
+- One restricted local worker ran the MobileNetV3-Large-selected job against PostgreSQL `5433` and Valkey `6380`. The job reached genuine provider discovery/download with `total_count=200` and stopped before training because the quality gate was not met. The final attempt accepted `84` cat images and `77` dog images before balancing; it ended `failed / dataset_preparation_failed` with `dataset_shortfall`.
+- Final rejection evidence: `35` OpenCLIP relevance rejections, `15` provider request failures, `10` exact duplicates and `32` bounded-request-budget exhaustion events. No training, evaluation or new artifact was claimed from this shortfall; all previously verified architecture artifacts remain intact.
+- The first production attempt exposed and fixed a missing constant import. Later paginated attempts demonstrated the correction: accepted counts increased from `24` to `90`, while duplicate pressure fell from `72` exact duplicates to `10`. The remaining limitation is provider candidate availability/failure and OpenCLIP acceptance, not unchanged-page behavior.
+- Wikimedia remained connection-failed in this environment. Authenticated Openverse was usable, but the available eligible/relevant candidates did not satisfy the conservative 100-per-class target within the final bounded budget. Licensing, SSRF, validation, relevance, duplicate, balancing and split gates were not weakened. No additional provider, paid service, credential or hosted mutation was introduced.
+
+### Final decision for this prompt
+
+- **Adaptive production configuration:** Verified Fixed.
+- **Pagination and truthful insufficient-dataset handling:** Verified Fixed.
+- **Genuine production-scale provider collection:** **Blocked externally / Partially Verified**. The exact remaining blocker is insufficient accepted provider candidates under the approved licensing and OpenCLIP quality gates; Wikimedia also remains unreachable from this environment. The application reports this truthfully and prevents downstream training.
+- **Production-scale MobileNetV3-Large training from a newly collected dataset:** Blocked by the dataset shortfall; no fabricated result was recorded. Existing connected MobileNetV3-Large evidence remains valid for the previously verified fixture/fresh-small runs.
+- Previously completed mandatory functionality remains recorded; no successful browser, auth, admin, architecture, export, prediction, assistant, PWA or notification workflow was repeated. The Resend recipient restriction remains an open production email configuration prerequisite.
+- All temporary workers were stopped, the canceled local test job was terminally canceled, retention timestamps were restored, and no commits, pushes, deployment, hosted mutation or design change occurred.
+
+## Production collection corrective continuation (2026-12-23)
+
+The preceding shortfall was not the final result. A focused network diagnosis found that Wikimedia Commons resolved and accepted TCP/HTTPS over IPv4, while the default Python transport selected an IPv6 path that reset during connection establishment. Openverse remained reachable. No TLS verification was disabled and no system-wide networking change was made. The provider adapters and pipeline now use an explicit IPv4 local transport, retain the informative Wikimedia User-Agent, advance provider pagination, and preserve bounded/retry-aware request scheduling.
+
+The previously accepted 161 image files were not reused because their earlier job had no trustworthy retained manifest/provenance record. No untracked files were silently promoted into the dataset.
+
+One clean bounded provider-backed run was then executed against the existing disposable project `37469c5b-95e9-4116-8196-c1aad1695ad4`, job `3cee9afa-871d-4d02-9bab-f35b2d255202`. It accepted exactly `100 cat` and `100 dog` images. Provider discovery counts were Openverse `22` and Wikimedia Commons `22`; 12 duplicates were removed during preparation. The manifest recorded a group-disjoint `70/15/15` split: train `140`, validation `30`, test `30`. All 200 accepted-file checksums matched and no accepted group crossed splits.
+
+The first training handoff after successful collection failed for a local-only worker configuration defect: the MobileNetV3-Large environment variable pointed to a nonexistent top-level path, while the verified artifact is under `.local/phase04-training-smoke/MobileNetV3-Large/MobileNetV3-Large-best.pt`. The worker launcher was corrected to the verified path. The retry initially exposed a Windows same-file materialization issue; `prepare_dataset_from_manifest` now uses a private `-reused` dataset directory and a separate `-reused.json` manifest when reusing a genuine provider manifest, preserving source provenance and avoiding overwrite/locking.
+
+After the correction, the same durable job was claimed once by the restricted local worker and completed `completed / evaluation_completed` at attempt `4`. MobileNetV3-Large evaluation persisted one evaluation run, comparison score `100.0`, and ready PyTorch/ONNX artifacts of `17,016,607` and `16,808,375` bytes. The final job references the separate retained-manifest output and no provider recollection was performed during retry. This is a bounded functional verification run, not a production-quality model-quality conclusion.
+
+Focused regressions after the final code correction: provider/pipeline contracts **13 passed, 1 existing Windows pytest-cache permission warning**; focused module compilation **passed**. The temporary Celery worker was stopped after completion and no duplicate worker remained. The prior 39-test regression result remains accepted and was not repeated.
+
+### Provider assessment and remaining requirements
+
+- Wikimedia connectivity: **Verified Fixed for this environment** through explicit IPv4 transport; the earlier IPv6 reset was the connection failure cause.
+- Openverse/Wikimedia collection, adaptive target enforcement, quality gates, balancing, manifest integrity and split leakage checks: **Verified** for this bounded two-class production-target run.
+- Fresh provider-backed MobileNetV3-Large training/evaluation/artifact generation: **Verified** for this bounded run; do not infer production quality from it.
+- More-than-two-class and visually-similar-class production-scale collection: **Not verified in this run** and remains open; no extra provider was integrated.
+- No additional provider was added. Smithsonian Open Access and Europeana remain assessment-only candidates requiring separate owner approval because their rights metadata/terms need policy review before automatic ML collection. No provider request was made beyond the bounded corrective run.
+- The Resend recipient restriction remains a separate production email configuration prerequisite. No hosted mutation, paid service, commit, push, deployment or design change occurred.
+
+## Final multi-class and visually-similar verification (2026-12-23)
+
+- Created one disposable local project through the authenticated API contract with three visually similar classes: `red apple`, `green apple`, and `pear`. No hosted account, hosted role or hosted data was changed.
+- The first genuine Gemini request was blocked by the restricted execution network before an HTTP response. A focused DNS/HTTPS check confirmed the issue was execution-network access, not Gemini configuration. The existing Gemini client was corrected to use the same explicit IPv4 transport already required by Wikimedia in this Windows environment. Gemini contract tests remained green: **17 passed**, with only the existing pytest cache-permission warning.
+- With the authorized network path, the real application Gemini endpoint returned HTTP `200`. It classified all three classes as `visually_similar` and assigned the approved adaptive range `250–500` images per class. The analysis was confirmed and MobileNetV3-Large was selected through the supported local API workflow.
+- The restricted local Celery worker then processed the same project using local PostgreSQL `5433`, Valkey `6380`, authenticated Openverse and Wikimedia, the compliant User-Agent and existing OpenCLIP checkpoint. The worker claimed the retry once; no additional project or architecture was created.
+- Provider health probes with the application User-Agent returned usable responses from both approved providers. During the bounded run, Wikimedia subsequently returned HTTP `429` responses as its conservative quota window was exhausted; image-request failures were also recorded. No TLS bypass, licensing relaxation, unapproved provider or repeated unchanged collection was used.
+
+### Genuine collection result
+
+The job ended truthfully as `failed / dataset_preparation_failed` before split or training:
+
+| Class | Accepted | Required minimum |
+|---|---:|---:|
+| red apple | 5 | 250 |
+| green apple | 50 | 250 |
+| pear | 26 | 250 |
+
+Recorded rejection categories were `openclip_irrelevant_or_borderline=27`, `Image provider rejected the image request=27`, `exact_duplicate=4`, and `class_balance_trim=66`. The adaptive target was not weakened. No manifest, 70/15/15 split, training metrics, confusion matrix, prediction probabilities or model artifacts were claimed from this insufficient dataset. The disposable auth identity, project rows and private storage were cleaned successfully (`PROJECT_REMAINS=False`, `STORAGE_CLEANED=True`).
+
+### Decision
+
+- Genuine Gemini three-class analysis: **Verified**.
+- More-than-two-class visually-similar provider discovery: **Partially verified**; real provider execution occurred, but the approved target was not met.
+- Production-quality three-class dataset, split integrity and MobileNetV3-Large training/evaluation: **Blocked by truthful provider/quality shortfall**.
+- Provider-backed recollection after expiration: **Still open**; this run was a fresh collection attempt and did not fabricate expiration or reuse expired data.
+- Existing two-class production collection, five-architecture connected execution, artifacts and prior regressions remain accepted and were not repeated. The Resend recipient restriction remains a separate production email prerequisite. No hosted mutation, paid service, commit, push, deployment or design change occurred.
+
+## Independent multi-class fixture and recollection closure (2026-12-23)
+
+### Controlled three-class worker verification
+
+- No retained three-class fixture was present. A disposable controlled manifest was assembled from already-retained genuine provider/fixture assets without new provider calls: `cat` 6, `red apple` 4, and `yellow banana` 6. Original storage paths, source metadata, licenses and SHA-256 checksums were preserved; this was explicitly a functional fixture, not fresh collection.
+- The supported authenticated local API contract created the test project, admitted one MobileNetV3-Large job, and the restricted worker reused the controlled manifest through the internal retained-manifest path. The job reached `completed / evaluation_completed` with `16` accepted records and a `10/3/3` train/validation/test split.
+- The persisted class map was `cat=0`, `red apple=1`, `yellow banana=2`; the classifier produced three outputs. All three held-out classes had support `1`, precision/recall/F1 `1.0`, and the raw confusion matrix was `[[1,0,0],[0,1,0],[0,0,1]]`; normalized confusion was the matching identity matrix.
+- MobileNetV3-Large persisted comparison score `100.0`, PyTorch and ONNX artifacts were `ready` with sizes `17,021,791` and `16,813,499` bytes and 64-character checksums. Authenticated prediction returned all three probability keys: `cat=0.980236`, `red apple=0.006226`, `yellow banana=0.013538`; the predicted class was `cat` and the measured confidence was not low by the existing `0.70` heuristic.
+- This result closes the **controlled multi-class functional verification** requirement only. It does not close production-scale multi-class collection, visually-similar collection, or production-quality model claims. The disposable project, local identity and private storage were removed after verification.
+
+### Provider-backed recollection
+
+The existing recorded 2026-12-23 two-class run for project `37469c5b-95e9-4116-8196-c1aad1695ad4` remains the authoritative provider-backed recollection evidence: retention was moved to a controlled expired timestamp, the supported retraining path set `dataset_recollection_required`, and the subsequent genuine worker run collected a new 100/100 provider-backed dataset before training/evaluation. No new recollection request was issued in this phase because repeating it would add provider load without increasing evidence. The visually-similar three-class job remains a separate truthful shortfall.
+
+### Alternative-provider assessment; no integration
+
+| Candidate | Advantages | Limitation under the frozen policy | Decision |
+|---|---|---|---|
+| Smithsonian Open Access | Free public API-key access; Smithsonian states its Open Access assets are CC0. | API key required; Smithsonian warns that CC0 addresses copyright but not all third-party rights, so object-level rights/ML-use filtering and attribution mapping are still required. | Candidate; owner approval required before integration. |
+| Europeana | Free API keys and large cultural-heritage search coverage. | Rights vary per object and Europeana is not necessarily the copyright owner; an automatic collector would need strict PDM/CC0 filtering and rights/asset URL validation. | Candidate for a later reviewed adapter; not integrated. |
+| Wikimedia Commons / Openverse | Already integrated, authenticated where approved, with licensing, SSRF, relevance, deduplication and retry controls. | Public-provider throttling and low eligible/relevant coverage for visually similar fruit classes. | Retained; no policy weakening. |
+
+Official references reviewed: [Smithsonian Open Access FAQ](https://www.si.edu/openaccess/faq), [Europeana APIs](https://www.europeana.eu/en/apis), and [Wikimedia API rate limits](https://www.mediawiki.org/wiki/Wikimedia_APIs/Rate_limits). No additional provider, credential, dependency or hosted change was added.
+
+### Decision
+
+- Controlled three-class training/evaluation/prediction: **Verified**.
+- Provider-backed simple-class recollection lifecycle: **Verified by retained prior evidence**.
+- Visually-similar production collection: **Blocked externally by insufficient eligible candidates, provider throttling and OpenCLIP rejection**; targets and quality gates remain unchanged.
+- Full project completion remains open. Resend recipient restriction remains a separate production email prerequisite.
+
+## Smithsonian supplementary provider integration (2026-12-23)
+
+The owner-approved supplementary provider was implemented as an opt-in, server-only adapter. The provider remains disabled by default with `SMITHSONIAN_ENABLED=false`; `SMITHSONIAN_API_KEY` is read only from the API process environment and is not present in the checked-in example with a value. The real ignored `apps/api/.env` is protected by `.gitignore`; no credential value was printed or added.
+
+### Official policy and quota verification
+
+- Smithsonian's official FAQ states that assets explicitly designated CC0 may be downloaded, transformed and reused without a Smithsonian fee or permission, including commercial use, while warning that CC0 does not resolve third-party privacy, publicity, trademark or other rights. Restricted or ambiguous records remain rejected. [Smithsonian Open Access FAQ](https://www.si.edu/openaccess/faq) and [Terms of Use](https://www.si.edu/termsofuse)
+- Smithsonian's official developer page confirms the public API is hosted through `api.data.gov`, exposes metadata and media URLs for eligible records, and may omit media where other limitations apply. [Smithsonian Developer Tools](https://www.si.edu/openaccess/devtools)
+- `api.data.gov` is free. Its current general default is 1,000 requests per hour per API key, although service-specific limits can differ; the adapter still applies the application's smaller bounded request budget and stops on 429/Retry-After. [api.data.gov rate limits](https://api.data.gov/docs/rate-limits/)
+
+### Implementation
+
+- Added `SmithsonianAdapter` to `apps/api/app/data/providers.py` with bounded pagination, server-only `X-Api-Key` authentication, sanitized errors, Retry-After cooldown handling, image MIME checks, source/provenance snapshots and individual-media CC0-only acceptance. Parent-record CC0, public-domain wording, missing rights and usage-condition records are rejected.
+- Added opt-in pipeline registration in `apps/api/app/data/pipeline.py`. Missing or invalid Smithsonian credentials do not prevent API startup and do not disable Wikimedia/Openverse.
+- Added `SMITHSONIAN_ENABLED` and `SMITHSONIAN_API_KEY` placeholders to `apps/api/.env.example`. Existing SSRF validation, TLS verification, redirect policy, download limits, image validation, OpenCLIP filtering, exact/perceptual deduplication, ownership and retention paths remain unchanged.
+- Added targeted provider tests for valid media-level CC0, restricted and ambiguous rights rejection, missing credentials, header-only credential handling and rate-limit cooldown.
+
+### Verification result
+
+The targeted command:
+
+`apps/api/.venv/Scripts/python.exe -m pytest apps/api/tests/test_providers_retrieval.py apps/api/tests/test_pipeline_contract.py -q`
+
+returned **17 passed**, with only the existing Windows pytest-cache permission warning. Provider/pipeline modules also passed `py_compile`.
+
+The genuine bounded Smithsonian discovery request was **not issued** because `SMITHSONIAN_API_KEY` is not configured and `SMITHSONIAN_ENABLED` is absent/disabled. This is an intentional fail-closed result, not a provider outage. The remaining owner action is to obtain one free `api.data.gov` key through the official Smithsonian/API registration flow and place it in the ignored server-only `apps/api/.env` as `SMITHSONIAN_API_KEY`; no credential should be sent in chat. After that action, one bounded discovery sample can determine whether the provider contributes genuinely additional eligible images before any production collection is attempted.
+
+The visually-similar production dataset requirement remains open until that bounded discovery and subsequent quality-gated collection succeed. Europeana remains deferred. The Resend recipient restriction remains a separate production email prerequisite.
+
+## Final image-provider resolution (2026-12-23)
+
+No new provider was registered, queried, integrated, or configured in this assessment. The purpose was to choose whether an additional provider is justified for the still-open visually-similar production collection requirement.
+
+### Decision-ready comparison
+
+| Provider | Licensing and access | Usefulness for visually similar classes | Restrictions and integration cost | Recommendation |
+|---|---|---|---|---|
+| **Smithsonian Open Access** | The Smithsonian exposes Open Access metadata and media through its public API; items marked CC0 are reusable, but the Smithsonian explicitly warns that CC0 does not resolve every possible third-party, privacy or publicity right. API access requires an `api.data.gov` key. | Best additional candidate for specimen/object categories where the collection has dense, object-level imagery and stable metadata. It is less suitable as a general-purpose source for ordinary fruit photographs, so class availability must be proven by a bounded discovery sample first. | Free key/API access; server-only key, pagination, media URL validation, CC0-only filtering, provenance retention and duplicate checks are required. Medium adapter complexity. | **Recommended conditionally**, subject to owner approval and a bounded discovery-only assessment. |
+| **Europeana** | Europeana provides free personal/project API keys and access to millions of photographs and natural-history records, but rights are item-specific and the aggregator is not necessarily the rights holder. | Potentially useful for museum/natural-history categories and visually related artifacts, but less predictable for uniform ML-ready photographs. | Requires an account/key, strict PDM/CC0 or otherwise explicitly approved rights filtering, IIIF/media validation and provenance handling. Higher policy-review burden and medium-to-high adapter complexity. | **Secondary fallback**, not the first integration. |
+| **Wikimedia Commons / Openverse** | Already integrated with licensing, attribution, relevance, deduplication, SSRF and retry controls. | Proven for simple classes; the visually-similar fruit attempt remained short of target because of provider throttling, rejected requests and OpenCLIP filtering. | Existing provider limits and eligible-candidate scarcity remain. | **Retain; do not weaken controls or repeat unchanged attempts.** |
+
+### Recommended next action
+
+Approve one bounded Smithsonian discovery adapter only if the owner accepts the following limits: one server-side `api.data.gov` key, no frontend exposure, no credential logging, CC0-only automatic acceptance, preservation of all rights/attribution metadata, and no training submission unless the adaptive target and existing quality gates are satisfied. The adapter must first sample candidate results and compare stable provider IDs, source URLs, checksums and perceptual hashes against the existing Openverse/Wikimedia index to establish that the images are genuinely additive.
+
+The representative verification classes should be selected **after** that discovery sample and genuine Gemini complexity analysis. The safest proposal is three related Smithsonian specimen/object categories with demonstrably distinct labels and sufficient CC0 media—not another red-apple/green-apple/pear attempt. No class names are being asserted before provider availability and rights are confirmed.
+
+Europeana should remain an unintegrated fallback because its rights metadata requires item-level policy review and a free API key still requires an owner-controlled account/key action. No candidate currently proves, without a bounded discovery call, that it can supply enough additional CC0/approved-license photographic material for the required visually-similar production run.
+
+### Closure status
+
+- Additional-provider assessment: **Completed**.
+- Best candidate: **Smithsonian Open Access, conditional on owner approval**.
+- Visually-similar production collection: **Still blocked/open**; no quality threshold, licensing rule or adaptive target was weakened.
+- Required owner action: approve or decline the bounded Smithsonian adapter and, if approved, provide/configure one server-only API key through the approved secret-management path. No key was requested or created in this phase.
+- Resend recipient restriction: **Open separately as a production email configuration prerequisite**.
+## Final approved-provider decision and optimization (2026-12-23)
+
+The owner declined Smithsonian Open Access. It is therefore inactive: no API key was configured, `SMITHSONIAN_ENABLED` is not enabled, and the production pipeline now constructs only the approved Wikimedia Commons and Openverse adapters. The retained Smithsonian adapter is not consulted by the production pipeline and cannot make network requests. Europeana and all other providers remain excluded.
+
+### Focused correction
+
+The existing collection diagnostics showed that discovery was sending only the raw class label and that pagination state was shared across what would become different query variants. The pipeline now generates a bounded deterministic set of class-specific queries: the class label, a relevant description hint when present, `photograph`, and `specimen`. Pagination is tracked per `(class, provider, query)`, so each query can advance correctly without skipping its own result pages. These changes do not alter licensing, OpenCLIP thresholds, download validation, duplicate detection, balancing, split logic or adaptive target enforcement.
+
+Wikimedia and Openverse behavior remains unchanged where already verified: explicit IPv4 transport, compliant User-Agent, authenticated Openverse token caching, provider-specific cooldowns, bounded retries, Retry-After handling, private URL/redirect controls, cross-provider exact/perceptual deduplication, rejection accounting and truthful insufficient-dataset failure.
+
+### Verification
+
+- Smithsonian configuration inspection: `SMITHSONIAN_ENABLED` and `SMITHSONIAN_API_KEY` are not configured in the ignored local environment; no Smithsonian request was made.
+- Targeted command: `apps/api/.venv/Scripts/python.exe -m pytest apps/api/tests/test_providers_retrieval.py apps/api/tests/test_pipeline_contract.py -q` → **18 passed**, with only the existing Windows pytest-cache permission warning.
+- `providers.py` and `pipeline.py` passed `py_compile`.
+- No collection, training, hosted mutation, new provider request or broad regression suite was repeated.
+
+### Visually-similar production status
+
+The earlier red-apple/green-apple/pear attempt remains the authoritative provider-backed shortfall: Wikimedia/Openverse throttling, rejected image requests, OpenCLIP rejection and insufficient eligible candidates prevented the approved 250–500-per-class target. The new bounded query optimization improves discovery coverage but does not prove that any new visually-similar class set has enough eligible material. No new full collection was started, so no dataset, metrics or production-quality claim is fabricated.
+
+A new representative class set still requires a genuine Gemini analysis and a small availability assessment before production collection. Until that assessment demonstrates reasonable target potential, the visually-similar production requirement remains **open/blocked by provider coverage**, while the existing simple-class collection, controlled multi-class verification and all previously verified functionality remain accepted. The Resend recipient restriction remains a separate production email prerequisite.
+
+## Final approved-provider visually-similar availability assessment (2026-12-23)
+
+### Genuine Gemini selection
+
+One bounded genuine Gemini request evaluated a new representative set with stronger expected photographic coverage: `red rose`, `pink rose`, and `yellow rose`. Gemini returned `green` feasibility and classified all three as `visually_similar`, with the approved adaptive range of **250–500 images per class** and low acquisition difficulty. No class complexity or target was manually overridden.
+
+### Bounded provider assessment
+
+The prepared read-only assessment made two bounded Wikimedia queries and two bounded Openverse queries per class, with page size 10 and no image downloads:
+
+| Class | Wikimedia eligible candidates | Openverse eligible candidates | Result |
+|---|---:|---:|---|
+| red rose | 6 | 0; provider returned Retry-After ~78,222 seconds | Insufficient |
+| pink rose | 0 | 0; provider returned Retry-After ~78,219 seconds | Insufficient |
+| yellow rose | 0 | 0; provider returned Retry-After ~78,217 seconds | Insufficient |
+
+Wikimedia requests completed without a transport error but yielded insufficient eligible CC0/PDM candidates after the existing metadata gate. Openverse was unavailable under its active provider cooldown. No credentials, response bodies, image files or private data were printed. The temporary assessment script was removed after execution.
+
+### Decision
+
+The assessment did **not** indicate reasonable potential to meet the Gemini-approved 250-per-class minimum. Therefore no full production collection, dataset preparation, training or artifact generation was started; doing so would violate the approved bounded-retry and quota requirements. This is an **external provider availability/rate-limit shortfall**, not a confirmed application defect. Existing query diversity, independent pagination, licensing, relevance, secure retrieval, deduplication, balancing and truthful shortfall handling remain in place.
+
+The visually-similar production collection requirement remains open. No unsuccessful rose collection was attempted, and the red-apple/green-apple/pear attempt was not repeated. Previously verified simple-class collection, controlled multi-class training, provider-backed recollection and all independent functionality remain accepted. Smithsonian remains inactive, Europeana remains excluded, and the Resend recipient restriction remains a separate production email prerequisite.
+
+## Final independent development closure and regression (2026-12-23)
+
+No further image-provider requests were made after the recorded Openverse cooldown assessment. Wikimedia Commons and Openverse remain the only active production providers; Smithsonian is disabled and excluded from the production adapter list. The visually-similar production collection requirement remains explicitly open as an external provider-availability/rate-limit blocker.
+
+### Consolidated regression results
+
+- Backend: `apps/api/.venv/Scripts/python.exe -m pytest -q` → **91 passed, 23 skipped, 3 warnings, 0 failed**. Warnings were the existing Windows pytest-cache permission warning and ONNX exporter deprecation warnings.
+- Frontend tests: `npm.cmd test` → **14 passed, 0 failed**.
+- TypeScript: `npm.cmd run typecheck` → **passed** after a standalone rerun. The initial concurrent run was discarded because it raced with `.next` generation during the build.
+- ESLint: `npm.cmd run lint` → **0 errors, 2 existing warnings** for internal `window.location.assign()` navigation in `login-form.tsx` and `logout-button.tsx`; no new warning was introduced by this closure.
+- Production build: `npm.cmd run build` → **passed**; all application routes compiled and static generation completed.
+- Provider/pipeline focused regression after the final provider decision: **18 passed** and module compilation passed.
+- No hosted mutation, provider registration, image download, training run, commit, push or deployment occurred in this closure.
+
+The skipped backend tests are environment-gated integration scenarios requiring disposable database/admin URLs, explicit connected-workflow flags, or live worker/export configuration. They are not silent failures: their exact reasons remain in the test files and include local Postgres setup, connected lifecycle/pipeline flags, live export configuration, retention/report integration and local queue-recovery configuration. Previously recorded local worker, scheduler, migration, authorization, RLS, retention, export, prediction, assistant, PWA, notification and administration results remain accepted and were not unnecessarily repeated.
+
+### Final readiness decision
+
+- Independently verifiable application functionality: **implemented and regression-verified according to the recorded evidence**.
+- Confirmed application defects remaining from this closure: **none**.
+- Visually-similar production collection: **open / externally blocked** by insufficient eligible Wikimedia/Openverse candidates and Openverse cooldown; the application truthfully refuses to train from an insufficient dataset.
+- Production email: **open**; Resend recipient restriction must be resolved/configured for legitimate production recipients.
+- Production prerequisites before deployment: provision production-only secrets and restricted worker/database credentials, apply the verified migration chain in the authorized hosted change window, configure Valkey/Celery and private storage, configure Gemini/Openverse/VAPID/Resend according to approved policy, verify monitoring and backups, and execute the owner-authorized deployment smoke checks. No hosted migration or deployment was performed.
+
+The application is prepared for deployment but is **not declared fully complete or production-ready** while the visually-similar production dataset requirement and production email configuration remain unresolved. The approved website design was preserved; no cosmetic work was performed.

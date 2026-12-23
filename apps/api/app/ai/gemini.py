@@ -126,7 +126,11 @@ async def analyze_project(name: str, classes: list[dict[str, str]], *,
     timeout = httpx.Timeout(10.0, connect=3.0)
     payload = _request_payload(name, classes)
     started = time.perf_counter()
-    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, transport=transport) as client:
+    # The Windows local runtime can prefer an IPv6 route that resets before
+    # reaching Google while IPv4 is available. Keep the injectable transport
+    # for tests, but make the production default deterministic and secure.
+    active_transport = transport or httpx.AsyncHTTPTransport(local_address="0.0.0.0")
+    async with httpx.AsyncClient(timeout=timeout, follow_redirects=False, transport=active_transport) as client:
         # Live verification is deliberately single-attempt; callers must make
         # an explicit new request after reviewing a failure.
         for attempt in range(1):

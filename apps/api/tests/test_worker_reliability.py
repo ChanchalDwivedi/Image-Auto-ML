@@ -2,6 +2,7 @@
 
 from uuid import UUID
 from concurrent.futures import ThreadPoolExecutor
+import json
 import os
 
 import pytest
@@ -211,6 +212,58 @@ def test_disposable_postgres_concurrent_claim_is_single_winner():
         with admin.begin() as connection:
             connection.execute(text("DELETE FROM public.projects WHERE id = :id"), {"id": project_id})
         admin.dispose()
+
+
+def test_connected_training_isolates_one_architecture_failure(monkeypatch, tmp_path):
+    from app.evaluation.metrics import Benchmark, EvaluationResult
+
+    updates = []
+    def fake_train(*, architecture, output_dir, **_kwargs):
+        if architecture == "MobileNetV3-Large":
+            raise RuntimeError("simulated architecture failure")
+        output = output_dir / "ResNet50-best.pt"
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"checkpoint")
+        metadata = output.parent / "ResNet50-metadata.json"
+        metadata.write_text(json.dumps({"class_map": {"cat": 0, "dog": 1}, "preprocess": {"input_size": [224, 224]}}))
+        return {"architecture": architecture, "artifact_path": str(output), "preprocess": {"input_size": [224, 224]}, "history": []}
+
+    result = EvaluationResult(
+        model_id="ResNet50", labels=("cat", "dog"), accuracy=0.5,
+        macro_precision=0.5, weighted_precision=0.5, macro_recall=0.5,
+        weighted_recall=0.5, macro_f1=0.5, weighted_f1=0.5,
+        class_metrics=(), confusion=((1, 0), (0, 1)), row_normalized_confusion=((1.0, 0.0), (0.0, 1.0)),
+        train_history=(), duration_seconds=1.0, total_params=1, trainable_params=1,
+        artifact_size_bytes=10, benchmark=Benchmark(1.0, (1.0,), 1, 1, 1, "fp32", "cpu"),
+        sample_ids=("a", "b"), artifact_checksum="a" * 64,
+    )
+    fake_model = type("FakeModel", (), {"load_state_dict": lambda self, *_args, **_kwargs: None})()
+    monkeypatch.setattr(worker, "train_model_from_manifest", fake_train)
+    monkeypatch.setattr(worker, "build_model", lambda *_args, **_kwargs: fake_model)
+    monkeypatch.setattr(worker, "evaluate_artifact", lambda **_kwargs: result)
+    monkeypatch.setattr(worker, "persist_worker_evaluation", lambda **_kwargs: None)
+    monkeypatch.setattr(worker, "persist_worker_artifact", lambda **_kwargs: None)
+    monkeypatch.setattr(worker, "export_pytorch", lambda _source, destination, **_kwargs: destination.write_bytes(b"pytorch"))
+    monkeypatch.setattr(worker, "export_onnx", lambda _model, destination, **_kwargs: destination.write_bytes(b"onnx"))
+    import torch
+    monkeypatch.setattr(torch, "load", lambda *_args, **_kwargs: {"state_dict": {}})
+    weight_a = tmp_path / "weights-a.pt"
+    weight_b = tmp_path / "weights-b.pt"
+    weight_a.write_bytes(b"weights")
+    weight_b.write_bytes(b"weights")
+
+    summary = worker._connected_training_and_evaluation(
+        database_url="unused", project_id=PROJECT, job_id=JOB,
+        manifest_path=tmp_path / "fixture.json", root=tmp_path,
+        architectures=["MobileNetV3-Large", "ResNet50"],
+        weights_paths={"MobileNetV3-Large": str(weight_a), "ResNet50": str(weight_b)},
+        dataset_summary={"accepted": 20, "accepted_per_class": {"cat": 10, "dog": 10}, "split_counts": {"train": 16, "validation": 2, "test": 2}},
+        update=lambda stage, message, payload: updates.append((stage, payload)), cancelled=lambda: False,
+    )
+    assert "MobileNetV3-Large" in summary["training_failures"]
+    assert summary["training_failures"]["MobileNetV3-Large"] == "simulated architecture failure"
+    assert summary["training_failures"].get("ResNet50") is None
+    assert [item["architecture"] for item in summary["training_results"]] == ["ResNet50"]
 
 
 def test_disposable_stale_job_reconciliation_uses_worker_transition(monkeypatch):

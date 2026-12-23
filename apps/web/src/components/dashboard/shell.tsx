@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
@@ -15,6 +15,14 @@ import { BrandLogo } from "@/components/brand-logo";
 import { persistOfflineQueries, restoreOfflineQueries } from "@/lib/dashboard/offline-cache";
 
 type ShellProps = { userId: string; email: string; initialProfile: Profile | null; children: React.ReactNode };
+
+const subscribeOnlineState = (callback: () => void) => {
+  window.addEventListener("online", callback);
+  window.addEventListener("offline", callback);
+  return () => { window.removeEventListener("online", callback); window.removeEventListener("offline", callback); };
+};
+const getOnlineState = () => navigator.onLine;
+const getServerOnlineState = () => true;
 
 const nav = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
@@ -82,7 +90,8 @@ function DashboardChrome({ userId, email, initialProfile, children }: ShellProps
   const [identityChanged, setIdentityChanged] = useState(false);
   const [preferenceError, setPreferenceError] = useState(false);
   const [preferenceSaving, setPreferenceSaving] = useState(false);
-  const [offline, setOffline] = useState(false);
+  const online = useSyncExternalStore(subscribeOnlineState, getOnlineState, getServerOnlineState);
+  const offline = !online;
   const sidebarRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
@@ -92,14 +101,15 @@ function DashboardChrome({ userId, email, initialProfile, children }: ShellProps
     queryFn: ({ signal }) => dashboardRequest<Preferences>("preferences", { signal }), retry: 1 });
   const collapsed = collapsedOverride ?? preferences.data?.sidebar_collapsed ?? false;
   useEffect(() => {
-    setOffline(!navigator.onLine);
-    const onOffline = () => setOffline(true);
-    const onOnline = () => { setOffline(false); persistOfflineQueries(queryClient, userId); };
-    restoreOfflineQueries(queryClient, userId);
-    window.addEventListener("offline", onOffline);
+    const onOnline = () => { persistOfflineQueries(queryClient, userId); };
+    // Never hydrate private persisted data over a live session. Online loads
+    // must begin from the authenticated API so deleted or changed resources
+    // cannot remain visible as current. Restoration is only for an offline
+    // session that has no live source of truth.
+    if (!navigator.onLine) restoreOfflineQueries(queryClient, userId);
     window.addEventListener("online", onOnline);
     const unsubscribe = queryClient.getQueryCache().subscribe(() => persistOfflineQueries(queryClient, userId));
-    return () => { window.removeEventListener("offline", onOffline); window.removeEventListener("online", onOnline); unsubscribe(); };
+    return () => { window.removeEventListener("online", onOnline); unsubscribe(); };
   }, [queryClient, userId]);
   useEffect(() => {
     const auth = browserAuth();

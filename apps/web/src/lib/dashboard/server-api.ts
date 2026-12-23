@@ -6,12 +6,23 @@ export type DashboardIdentity = { userId: string; email: string; accessToken: st
 export async function dashboardIdentity(): Promise<DashboardIdentity | null> {
   const auth = await serverAuth();
   if (!auth) return null;
-  const { data: claims, error: claimsError } = await auth.auth.getClaims();
-  if (claimsError || !claims?.claims) return null;
-  const { data: user, error: userError } = await auth.auth.getUser();
+  // Supabase Auth verification can transiently fail when the local Next
+  // process briefly loses access to the Auth/JWKS endpoint. Retry once before
+  // failing closed; the identity is still accepted only from verified
+  // getUser(), never from an unverified cookie or client claim.
+  let user: Awaited<ReturnType<typeof auth.auth.getUser>>["data"];
+  let userError: Awaited<ReturnType<typeof auth.auth.getUser>>["error"];
+  ({ data: user, error: userError } = await auth.auth.getUser());
+  if (userError) {
+    await new Promise((resolve) => setTimeout(resolve, 150));
+    ({ data: user, error: userError } = await auth.auth.getUser());
+  }
   if (userError || !user.user || !user.user.email_confirmed_at || !user.user.email) return null;
-  const { data: session } = await auth.auth.getSession();
-  if (!session.session?.access_token || claims.claims.sub !== user.user.id) return null;
+  // getUser() performs the server-side Supabase identity check. Do not add a
+  // second JWKS/claims request here: a transient claims fetch failure used to
+  // discard an otherwise valid session and send the user back to login.
+  const { data: session, error: sessionError } = await auth.auth.getSession();
+  if (sessionError || !session.session?.access_token || session.session.user?.id !== user.user.id) return null;
   return { userId: user.user.id, email: user.user.email, accessToken: session.session.access_token };
 }
 

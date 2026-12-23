@@ -7,7 +7,7 @@ import httpx
 from PIL import Image
 
 from app.data.licenses import AssetManifest, collection_license_decision
-from app.data.providers import OpenverseAdapter, ProviderError, WikimediaCommonsAdapter
+from app.data.providers import OpenverseAdapter, ProviderError, SmithsonianAdapter, WikimediaCommonsAdapter
 from app.data.retrieval import retrieve_image, retrieve_to_private_storage, write_manifest
 from app.data import retrieval
 
@@ -64,6 +64,77 @@ def test_wikimedia_normalizes_cc0_metadata():
     assert assets[0].creator == "A"
 
 
+def test_smithsonian_accepts_only_media_level_cc0_and_preserves_provenance():
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "api.si.edu"
+        assert request.headers["x-api-key"] == "server-only-key"
+        assert "api_key" not in request.url.params
+        return httpx.Response(200, json={"response": {"rows": [
+            {"id": "cc0-record", "url": "https://www.si.edu/object/cc0-record", "online_media": {"media": [
+                {"content": "https://ids.si.edu/image.jpg", "type": "image/jpeg", "rights": "CC0 1.0"}
+            ]}},
+            {"id": "restricted-record", "url": "https://www.si.edu/object/restricted-record", "rights": "CC0", "online_media": {"media": [
+                {"content": "https://ids.si.edu/restricted.jpg", "type": "image/jpeg", "rights": "Usage conditions apply"}
+            ]}},
+            {"id": "ambiguous-record", "url": "https://www.si.edu/object/ambiguous-record", "online_media": {"media": [
+                {"content": "https://ids.si.edu/ambiguous.jpg", "type": "image/jpeg", "rights": "No known copyright restriction"}
+            ]}},
+        ]}})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await SmithsonianAdapter(api_key="server-only-key").search("similar specimen", page_size=20, client=client)
+
+    assets = asyncio.run(run())
+    assert len(assets) == 1
+    assert assets[0].provider == "smithsonian_open_access"
+    assert assets[0].source_id == "cc0-record"
+    assert assets[0].license_name == "cc0"
+    assert assets[0].metadata_snapshot["rights_statement"] == "CC0 1.0"
+
+
+def test_smithsonian_missing_credentials_fail_closed_without_startup_dependency():
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(500))) as client:
+            await SmithsonianAdapter(api_key="").search("specimen", client=client)
+
+    try:
+        asyncio.run(run())
+    except ProviderError as exc:
+        assert str(exc) == "Smithsonian credentials are not configured"
+    else:
+        raise AssertionError("missing Smithsonian credentials were accepted")
+
+
+def test_smithsonian_rate_limit_honors_retry_after():
+    def handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(429, headers={"retry-after": "60"})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            try:
+                await SmithsonianAdapter(api_key="server-only-key").search("specimen", client=client)
+            except ProviderError as exc:
+                assert "retry after 60s" in str(exc)
+                return
+        raise AssertionError("rate limit was not raised")
+
+    asyncio.run(run())
+
+
+def test_smithsonian_invalid_credentials_return_sanitized_error():
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(lambda _: httpx.Response(403))) as client:
+            try:
+                await SmithsonianAdapter(api_key="invalid-key").search("specimen", client=client)
+            except ProviderError as exc:
+                assert str(exc) == "Provider rejected request (403)"
+                return
+        raise AssertionError("invalid credentials were accepted")
+
+    asyncio.run(run())
+
+
 def test_provider_retry_is_bounded():
     calls = 0
 
@@ -82,6 +153,53 @@ def test_provider_retry_is_bounded():
 
     asyncio.run(run())
     assert calls == 3
+
+
+def test_provider_rate_limit_honors_retry_after_without_burning_budget():
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        return httpx.Response(429, headers={"retry-after": "120"})
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            try:
+                await OpenverseAdapter().search("cat", client=client)
+            except ProviderError as exc:
+                assert str(exc) == "Provider rate limited; retry after 120s"
+                return
+        raise AssertionError("provider rate limit was not raised")
+
+    asyncio.run(run())
+    assert calls == 1
+
+
+def test_openverse_credentials_cache_server_token_and_keep_it_out_of_search_payloads():
+    calls = {"token": 0, "search": 0}
+    seen_auth: list[str | None] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/auth_tokens/token/"):
+            calls["token"] += 1
+            assert request.method == "POST"
+            assert request.headers["content-type"].startswith("application/x-www-form-urlencoded")
+            assert b"client_secret" in request.content
+            return httpx.Response(200, json={"access_token": "server-only-token", "expires_in": 3600})
+        calls["search"] += 1
+        seen_auth.append(request.headers.get("authorization"))
+        return httpx.Response(200, json={"results": []})
+
+    async def run():
+        adapter = OpenverseAdapter(client_id="client-id", client_secret="client-secret")
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            await adapter.search("apple", client=client)
+            await adapter.search("banana", client=client)
+
+    asyncio.run(run())
+    assert calls == {"token": 1, "search": 2}
+    assert seen_auth == ["Bearer server-only-token", "Bearer server-only-token"]
 
 
 def test_secure_retrieval_redirect_signature_manifest_and_cleanup(tmp_path, monkeypatch):
@@ -107,6 +225,28 @@ def test_secure_retrieval_redirect_signature_manifest_and_cleanup(tmp_path, monk
     assert downloaded.width == 8 and downloaded.height == 8 and downloaded.path.is_file()
     assert manifest_path.is_file()
     downloaded.path.unlink()
+
+
+def test_image_retrieval_retries_bounded_provider_throttling(monkeypatch):
+    image = _jpeg()
+    monkeypatch.setattr(retrieval, "safe_resolve", lambda host: ["93.184.216.34"])
+    calls = 0
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        nonlocal calls
+        calls += 1
+        if calls < 3:
+            return httpx.Response(429)
+        return httpx.Response(200, headers={"content-type": "image/jpeg"}, content=image)
+
+    async def run():
+        async with httpx.AsyncClient(transport=httpx.MockTransport(handler)) as client:
+            return await retrieve_image("https://example.org/image.jpg", client=client)
+
+    data, content_type = asyncio.run(run())
+    assert calls == 3
+    assert content_type == "image/jpeg"
+    assert data == image
 
 
 def test_private_url_is_rejected_before_transport():
