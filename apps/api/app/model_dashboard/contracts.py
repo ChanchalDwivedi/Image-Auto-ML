@@ -45,7 +45,7 @@ class ModelDashboardResponse(BaseModel):
     @classmethod
     def accept_legacy_contract_shape(cls, value: Any) -> Any:
         if isinstance(value, dict) and "project" not in value and "project_id" in value:
-            return {
+            value = {
                 "project": {"id": value["project_id"], "name": value.get("project_name", "")},
                 "run": {"id": value["run_id"], "dataset_id": value.get("dataset_id", ""), "status": value.get("status", ""), "created_at": value.get("started_at"), "test_size": value.get("test_size", 0), "recommendation": None},
                 "model": {"architecture": value.get("architecture", ""), "status": value.get("status", ""), **(value.get("metrics") or {})},
@@ -53,6 +53,23 @@ class ModelDashboardResponse(BaseModel):
                 "dataset": {"counts": {}, "splits": {}, "dimensions": None, "formats": None, "source": None, "license": None, "expired": False},
                 "technical": {},
             }
+        # Trainer history uses `validation_*`; the dashboard contract uses
+        # `val_*`. Normalize both persisted and legacy rows at the boundary.
+        if isinstance(value, dict) and isinstance(value.get("history"), list):
+            history = []
+            for row in value["history"]:
+                if not isinstance(row, dict):
+                    continue
+                normalized = dict(row)
+                for source, target in (
+                    ("validation_accuracy", "val_accuracy"),
+                    ("validation_loss", "val_loss"),
+                    ("validation_f1", "val_f1"),
+                ):
+                    if target not in normalized and source in normalized:
+                        normalized[target] = normalized[source]
+                history.append(normalized)
+            value = {**value, "history": history}
         return value
 
     @property

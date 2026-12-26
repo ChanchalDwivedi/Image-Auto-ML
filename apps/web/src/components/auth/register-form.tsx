@@ -44,14 +44,14 @@ export function RegisterForm() {
         options: { data: { full_name: values.fullName }, emailRedirectTo: callback.toString() },
       });
       if (authError) {
-        setError(process.env.NODE_ENV === "development" ? authError.message : "Registration could not be started. Please try again later.");
+        setError("Registration could not be started. Please try again later.");
         return;
       }
       try { sessionStorage.setItem("image-automl-pending-email", values.email); } catch { /* Storage may be blocked. */ }
       window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Registration success", priority: 4, durationMs: 3200 } }));
       router.push("/verify-email");
-    } catch (cause) {
-      setError(process.env.NODE_ENV === "development" && cause instanceof Error ? cause.message : "Registration could not be started. Please try again later.");
+    } catch {
+      setError("Registration could not be started. Please try again later.");
     } finally { setPending(false); }
   }
 
@@ -88,7 +88,7 @@ export function RegisterForm() {
       <button className="auth-submit" type="submit" disabled={!config || isSubmitting || pending}>{isSubmitting || pending ? "Creating account…" : "Create account"}</button>
     </form>
     <div className="auth-divider">or</div>
-    <GoogleButton consentGranted={termsAccepted} />
+    <GoogleButton consentGranted={termsAccepted} intent="signup" />
     <p className="auth-switch">Already registered? <Link href="/login">Log in</Link></p>
   </>;
 }

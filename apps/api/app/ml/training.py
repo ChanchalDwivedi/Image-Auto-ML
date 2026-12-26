@@ -13,19 +13,28 @@ import time
 from typing import Any, Callable, Literal
 
 from app.core.storage import private_child
+from app.core.pipeline_settings import (
+    TRAINING_BATCH_SIZE,
+    TRAINING_FREEZE_BACKBONE_EPOCHS,
+    TRAINING_LEARNING_RATE,
+    TRAINING_MAX_EPOCHS,
+    TRAINING_NUM_WORKERS,
+    TRAINING_PATIENCE,
+    TRAINING_SEED,
+)
 from app.ml.checkpoint import atomic_checkpoint_write, file_sha256
 from app.ml.registry import ArchitectureSpec, build_model, get_architecture
 
 
 @dataclass(frozen=True)
 class TrainingConfig:
-    batch_size: int = 8
-    max_epochs: int = 10
-    patience: int = 3
-    learning_rate: float = 3e-4
-    seed: int = 42
-    freeze_backbone_epochs: int = 1
-    num_workers: int = 0
+    batch_size: int = TRAINING_BATCH_SIZE
+    max_epochs: int = TRAINING_MAX_EPOCHS
+    patience: int = TRAINING_PATIENCE
+    learning_rate: float = TRAINING_LEARNING_RATE
+    seed: int = TRAINING_SEED
+    freeze_backbone_epochs: int = TRAINING_FREEZE_BACKBONE_EPOCHS
+    num_workers: int = TRAINING_NUM_WORKERS
     device: Literal["cpu"] = "cpu"
 
     def __post_init__(self) -> None:
@@ -161,12 +170,13 @@ def _set_backbone_trainable(model: Any, architecture: str, trainable: bool) -> N
 
 
 def _epoch(model: Any, loader: Any, loss_fn: Any, optimizer: Any | None, *, device: Any,
-           cancel: CancelCallback | None) -> tuple[float, float]:
+           cancel: CancelCallback | None, include_macro_f1: bool = False) -> tuple[float, float, float | None]:
     import torch
 
     training = optimizer is not None
     model.train(training)
     total_loss = correct = total = 0
+    confusion: list[list[int]] | None = None
     for inputs, labels in loader:
         if cancel and cancel():
             raise asyncio.CancelledError
@@ -180,9 +190,25 @@ def _epoch(model: Any, loader: Any, loss_fn: Any, optimizer: Any | None, *, devi
                 loss.backward()
                 optimizer.step()
         total_loss += float(loss.item()) * labels.size(0)
-        correct += int((output.argmax(dim=1) == labels).sum().item())
+        predictions = output.argmax(dim=1)
+        correct += int((predictions == labels).sum().item())
+        if include_macro_f1:
+            if confusion is None:
+                confusion = [[0] * output.shape[1] for _ in range(output.shape[1])]
+            for actual, predicted in zip(labels.detach().cpu().tolist(), predictions.detach().cpu().tolist()):
+                confusion[actual][predicted] += 1
         total += labels.size(0)
-    return total_loss / total, correct / total
+    macro_f1 = None
+    if confusion is not None:
+        per_class_f1 = []
+        for class_index in range(len(confusion)):
+            true_positive = confusion[class_index][class_index]
+            false_positive = sum(row[class_index] for row in confusion) - true_positive
+            false_negative = sum(confusion[class_index]) - true_positive
+            denominator = 2 * true_positive + false_positive + false_negative
+            per_class_f1.append(2 * true_positive / denominator if denominator else 0.0)
+        macro_f1 = sum(per_class_f1) / len(per_class_f1)
+    return total_loss / total, correct / total, macro_f1
 
 
 def train_model_from_manifest(*, manifest_path: str | Path, root: str | Path,
@@ -237,10 +263,14 @@ def train_model_from_manifest(*, manifest_path: str | Path, root: str | Path,
         if epoch > config.freeze_backbone_epochs:
             _set_backbone_trainable(model, architecture, True)
             optimizer = torch.optim.AdamW([p for p in model.parameters() if p.requires_grad], lr=config.learning_rate)
-        train_loss, train_accuracy = _epoch(model, train_loader, loss_fn, optimizer, device=device, cancel=cancelled)
-        validation_loss, validation_accuracy = _epoch(model, validation_loader, loss_fn, None, device=device, cancel=cancelled)
+        train_loss, train_accuracy, _ = _epoch(model, train_loader, loss_fn, optimizer, device=device, cancel=cancelled)
+        validation_loss, validation_accuracy, validation_f1 = _epoch(
+            model, validation_loader, loss_fn, None, device=device, cancel=cancelled,
+            include_macro_f1=True,
+        )
         entry = {"epoch": float(epoch), "train_loss": train_loss, "train_accuracy": train_accuracy,
-                 "validation_loss": validation_loss, "validation_accuracy": validation_accuracy}
+                 "validation_loss": validation_loss, "validation_accuracy": validation_accuracy,
+                 "validation_f1": validation_f1}
         history.append(entry)
         if validation_loss < best_loss:
             best_loss, best_epoch, stale = validation_loss, epoch, 0
@@ -267,7 +297,7 @@ def train_model_from_manifest(*, manifest_path: str | Path, root: str | Path,
                                  "preprocess": asdict(spec), "config": asdict(config),
                                  "best_epoch": best_epoch, "best_validation_loss": best_loss}, checkpoint_path)
     model.load_state_dict(best_state, strict=True)
-    _, test_accuracy = _epoch(model, test_loader, loss_fn, None, device=device, cancel=cancelled)
+    _, test_accuracy, _ = _epoch(model, test_loader, loss_fn, None, device=device, cancel=cancelled)
     duration = round(time.perf_counter() - started, 3)
     metadata = {"architecture": architecture, "class_map": class_map, "preprocess": asdict(spec),
                 "config": asdict(config), "best_epoch": best_epoch, "duration_seconds": duration,

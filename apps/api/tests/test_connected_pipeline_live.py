@@ -48,8 +48,8 @@ def test_connected_mobile_pipeline_export_and_prediction():
         "feasibility": "green", "summary": "The two classes have distinct visible animal characteristics.",
         "single_label_feasible": True,
         "classes": [
-            {"class_index": 0, "normalized_label": "cat", "visual_criteria": ["feline face"], "search_queries": ["cat animal"], "negative_queries": [], "acquisition_difficulty": "low", "complexity": "simple", "target_images_min": 100, "target_images_max": 150},
-            {"class_index": 1, "normalized_label": "dog", "visual_criteria": ["canine face"], "search_queries": ["dog animal"], "negative_queries": [], "acquisition_difficulty": "low", "complexity": "simple", "target_images_min": 100, "target_images_max": 150},
+            {"class_index": 0, "normalized_label": "cat", "visual_criteria": ["feline face"], "search_queries": ["cat animal"], "negative_queries": [], "acquisition_difficulty": "low", "complexity": "simple", "target_images_min": 10, "target_images_max": 10},
+            {"class_index": 1, "normalized_label": "dog", "visual_criteria": ["canine face"], "search_queries": ["dog animal"], "negative_queries": [], "acquisition_difficulty": "low", "complexity": "simple", "target_images_min": 10, "target_images_max": 10},
         ],
         "issues": [], "recommendations": [{"architecture": "MobileNetV3-Large", "reason": "Efficient CPU architecture for this bounded run."}],
     }

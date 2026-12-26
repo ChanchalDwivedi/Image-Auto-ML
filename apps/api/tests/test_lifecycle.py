@@ -202,8 +202,8 @@ def test_disposable_processing_retry_reuses_terminal_job_history():
     analysis = {
         "feasibility": "green", "summary": "Controlled retry admission for a valid fixture project.", "single_label_feasible": True,
         "classes": [
-            {"class_index": 0, "normalized_label": "cat", "visual_criteria": ["cat"], "search_queries": ["cat"], "negative_queries": [], "acquisition_difficulty": "low", "complexity": "simple", "target_images_min": 100, "target_images_max": 150},
-            {"class_index": 1, "normalized_label": "dog", "visual_criteria": ["dog"], "search_queries": ["dog"], "negative_queries": [], "acquisition_difficulty": "low", "complexity": "simple", "target_images_min": 100, "target_images_max": 150},
+            {"class_index": 0, "normalized_label": "cat", "visual_criteria": ["cat"], "search_queries": ["cat"], "negative_queries": [], "acquisition_difficulty": "low", "complexity": "simple", "target_images_min": 10, "target_images_max": 10},
+            {"class_index": 1, "normalized_label": "dog", "visual_criteria": ["dog"], "search_queries": ["dog"], "negative_queries": [], "acquisition_difficulty": "low", "complexity": "simple", "target_images_min": 10, "target_images_max": 10},
         ], "issues": [], "recommendations": [{"architecture": "MobileNetV3-Large", "reason": "Controlled retry verification"}],
     }
     engine = create_engine(os.getenv("TEST_DATABASE_ADMIN_URL", url))

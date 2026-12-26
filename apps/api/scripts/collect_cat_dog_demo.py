@@ -26,7 +26,7 @@ from app.data.splits import group_stratified_split
 
 
 PROJECT_ID = UUID("6e0c1b47-4e0b-4d4b-9ed5-7d8ca6d1e0c7")
-TARGET_PER_CLASS = 10
+TARGET_PER_CLASS = 2
 MAX_DISCOVERY_PER_CLASS_PROVIDER = 2
 MAX_DOWNLOAD_ATTEMPTS = 40
 CLASSES = {

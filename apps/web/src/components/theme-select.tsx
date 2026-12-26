@@ -63,15 +63,14 @@ export function ThemeSelect() {
     applyTheme(next);
   }
 
-  return (
-    <label className="theme-control">
-      {theme === "dark" ? <Moon size={16} aria-hidden="true" /> : <Sun size={16} aria-hidden="true" />}
-      <span className="sr-only">Color theme</span>
-      <select aria-label="Color theme" value={theme} onChange={(event) => changeTheme(event.target.value as Theme)}>
-        <option value="light">Light</option>
-        <option value="dark">Dark</option>
-        <option value="system">System</option>
-      </select>
-    </label>
-  );
+  const dark = theme === "dark";
+  return <button className={`theme-switch${dark ? " is-dark" : ""}`} type="button" role="switch"
+    aria-label="Dark mode" aria-checked={dark} onClick={() => changeTheme(dark ? "light" : "dark")}>
+    <span className="theme-switch-scenery" aria-hidden="true">
+      <span className="theme-sun" /><span className="theme-moon"><Moon size={23} fill="currentColor" strokeWidth={1.5} /></span>
+      <span className="theme-mountain theme-mountain-back" /><span className="theme-mountain theme-mountain-front" />
+    </span>
+    <span className="theme-switch-thumb" aria-hidden="true">{dark ? <Moon size={25} fill="currentColor" /> : <Sun size={25} fill="currentColor" />}</span>
+    <span className="sr-only">{dark ? "Switch to light mode" : "Switch to dark mode"}</span>
+  </button>;
 }

@@ -48,7 +48,7 @@ const pageModes: Array<[RegExp, keyof typeof reactions]> = [
 const playfulModes: Array<keyof typeof reactions> = ["coffee", "football", "dance", "peek", "sit", "recline", "fly"];
 const cursor = { x: 0, y: 0 };
 
-function Character({ state, reduced, paused }: { state: RobotState; reduced: boolean; paused: boolean }) {
+function Character({ state, reduced }: { state: RobotState; reduced: boolean }) {
   const gltf = useLoader(GLTFLoader, "/robot/viora.glb");
   const controller = useMemo(() => new VioraController(gltf), [gltf]);
   const lastBlink = useRef(0);
@@ -56,7 +56,7 @@ function Character({ state, reduced, paused }: { state: RobotState; reduced: boo
   const blinkTimer = useRef<number | null>(null);
   useEffect(() => () => { if (blinkTimer.current) clearTimeout(blinkTimer.current); }, []);
   useEffect(() => { controller.play(state.index); }, [controller, state.index]);
-  useEffect(() => { controller.setPaused(paused, reduced); }, [controller, paused, reduced]);
+  useEffect(() => { controller.setReducedMotion(reduced); }, [controller, reduced]);
   useFrame(({ clock }, delta) => {
     if (!reduced && clock.elapsedTime - lastBlink.current > 3.8) {
       blinking.current = true;
@@ -70,18 +70,18 @@ function Character({ state, reduced, paused }: { state: RobotState; reduced: boo
   return <primitive object={gltf.scene} position={[0, -43, 0]} scale={0.83} />;
 }
 
-function Model({ state, reduced, paused }: { state: RobotState; reduced: boolean; paused: boolean }) {
+function Model({ state, reduced }: { state: RobotState; reduced: boolean }) {
   const [hidden, setHidden] = useState(false);
   useEffect(() => {
     const update = () => setHidden(document.hidden);
     document.addEventListener("visibilitychange", update);
     return () => document.removeEventListener("visibilitychange", update);
   }, []);
-  return <Canvas frameloop={paused || hidden ? "never" : "always"} camera={{ position: [0, 58, 225], fov: 34, near: 1, far: 600 }} dpr={[1, 1.25]} gl={{ alpha: true, antialias: false }}>
+  return <Canvas frameloop={hidden ? "never" : "always"} camera={{ position: [0, 58, 225], fov: 34, near: 1, far: 600 }} dpr={[1, 1.25]} gl={{ alpha: true, antialias: false }}>
     <hemisphereLight intensity={1.7} />
     <directionalLight position={[-4, 6, 6]} intensity={2.1} />
     <directionalLight position={[4, 2, -3]} color="#99ccff" intensity={2} />
-    <Suspense fallback={null}><Character state={state} reduced={reduced} paused={paused} /></Suspense>
+    <Suspense fallback={null}><Character state={state} reduced={reduced} /></Suspense>
   </Canvas>;
 }
 
@@ -92,7 +92,6 @@ export function VioraCompanion() {
   const [systemReduced, setSystemReduced] = useState(false);
   const [dock, setDock] = useState({ left: 12, top: 0 });
   const [state, setState] = useState(initial);
-  const [paused, setPaused] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const playTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -211,7 +210,6 @@ export function VioraCompanion() {
   useEffect(() => {
     const onVisibility = () => { if (document.hidden) { if (idleTimer.current) clearTimeout(idleTimer.current); if (playTimer.current) clearTimeout(playTimer.current); } else { scheduleIdle(); schedulePlay(); } };
     const onActivity = () => {
-      if (paused) return;
       const now = Date.now();
       if (now - activityAt.current < 900) return;
       activityAt.current = now;
@@ -252,7 +250,7 @@ export function VioraCompanion() {
     };
     const scheduleIdle = () => {
       if (idleTimer.current) clearTimeout(idleTimer.current);
-      if (paused || document.hidden || lockUntil.current === Number.POSITIVE_INFINITY) return;
+      if (document.hidden || lockUntil.current === Number.POSITIVE_INFINITY) return;
       const elapsed = Date.now() - activityAt.current;
       const delay = elapsed < 12_000 ? 12_000 - elapsed : elapsed < 30_000 ? 30_000 - elapsed : elapsed < 35_000 ? 35_000 - elapsed : 45_000;
       idleTimer.current = setTimeout(() => {
@@ -265,7 +263,7 @@ export function VioraCompanion() {
     };
     const schedulePlay = () => {
       if (playTimer.current) clearTimeout(playTimer.current);
-      if (paused || motionReduced || document.hidden) return;
+      if (motionReduced || document.hidden) return;
       const delay = 20_000 + Math.random() * 25_000;
       playTimer.current = setTimeout(() => {
         if (!lockUntil.current && Date.now() - activityAt.current > 12_000) {
@@ -290,10 +288,10 @@ export function VioraCompanion() {
       if (idleTimer.current) clearTimeout(idleTimer.current);
       if (playTimer.current) clearTimeout(playTimer.current);
     };
-  }, [motionReduced, pathname, paused, state.label, transition]);
+  }, [motionReduced, pathname, state.label, transition]);
 
   useEffect(() => {
-    if (paused || motionReduced) return;
+    if (motionReduced) return;
     const interval = 20_000 + Math.random() * 20_000;
     roamTimer.current = setTimeout(() => {
       const width = window.innerWidth;
@@ -308,7 +306,7 @@ export function VioraCompanion() {
       if (safe.length) { transition(reactions.fly, 1, 1900); setDock(safe[Math.floor(Math.random() * safe.length)]); }
     }, interval);
     return () => { if (roamTimer.current) clearTimeout(roamTimer.current); };
-  }, [pathname, motionReduced, paused, transition]);
+  }, [pathname, motionReduced, transition]);
 
   if (!visible) return null;
 
@@ -326,8 +324,7 @@ export function VioraCompanion() {
     lastTap.current = now;
   };
   return <aside className="viora-dock is-roaming" style={dockStyle} aria-label="Viora robot companion">
-    <div className="viora-stage" onPointerDown={reactToTap} onDoubleClick={(event) => event.preventDefault()}><Model state={state} reduced={motionReduced} paused={paused} /></div>
-    <button className="viora-dismiss" type="button" aria-label={paused ? "Resume Viora" : "Pause Viora"} onClick={() => setPaused((value) => !value)}>{paused ? "▶" : "Ⅱ"}</button>
-    <button className="viora-dismiss" type="button" aria-label="Hide Viora until the next page reload" onClick={() => setVisible(false)}>×</button>
+    <div className="viora-stage" onPointerDown={reactToTap} onDoubleClick={(event) => event.preventDefault()}><Model state={state} reduced={motionReduced} /></div>
+    <button className="viora-close" type="button" aria-label="Close Viora" onClick={() => setVisible(false)}>×</button>
 </aside>;
 }

@@ -14,15 +14,23 @@ import httpx
 from PIL import Image, ImageFile
 
 from app.core.storage import job_temp_root, private_child, project_storage_root
+from app.core.pipeline_settings import (
+    IMAGE_FETCH_ATTEMPTS,
+    MAX_IMAGE_DOWNLOAD_BYTES,
+    MAX_IMAGE_PIXELS,
+    MAX_IMAGE_RATE_LIMIT_COOLDOWN_SECONDS,
+    MAX_IMAGE_REDIRECTS,
+)
 from app.data.licenses import AssetManifest
+from app.data.providers import acquire_provider_slot, defer_provider_host, provider_cooldown_remaining, retry_after_seconds
 from app.data.security import validate_download_headers, validate_image_signature
 from app.data.ssrf import safe_resolve, sha256_hex, validate_remote_url, validate_resolved_addresses
 
 
-MAX_DOWNLOAD_BYTES = 10 * 1024 * 1024
-MAX_PIXELS = 25_000_000
-MAX_REDIRECTS = 3
-IMAGE_FETCH_ATTEMPTS = 3
+MAX_DOWNLOAD_BYTES = MAX_IMAGE_DOWNLOAD_BYTES
+MAX_PIXELS = MAX_IMAGE_PIXELS
+MAX_REDIRECTS = MAX_IMAGE_REDIRECTS
+MAX_RATE_LIMIT_COOLDOWN_SECONDS = MAX_IMAGE_RATE_LIMIT_COOLDOWN_SECONDS
 DEFAULT_HEADERS = {
     "User-Agent": "CLASVIORA-AI-dataset-engine/0.3 (+https://github.com/ChanchalDwivedi/Image-Auto-ML)",
     "Accept": "image/avif,image/webp,image/apng,image/jpeg,image/png,image/*;q=0.8",
@@ -49,14 +57,27 @@ async def _fetch_once(client: httpx.AsyncClient, url: str) -> tuple[bytes | None
         raise ValueError("Image URL has no host")
     validate_resolved_addresses(safe_resolve(host))
     for attempt in range(IMAGE_FETCH_ATTEMPTS):
+        cooldown = provider_cooldown_remaining(validated)
+        if cooldown > MAX_RATE_LIMIT_COOLDOWN_SECONDS:
+            raise ValueError("Image source is rate limited; retry later")
         try:
+            await acquire_provider_slot(validated)
             response = await client.get(validated, follow_redirects=False)
         except httpx.HTTPError as exc:
             if attempt + 1 == IMAGE_FETCH_ATTEMPTS:
                 raise ValueError("Image retrieval failed") from exc
             await asyncio.sleep(min(0.25 * (2 ** attempt), 1.0))
             continue
-        if response.status_code == 429 or response.status_code >= 500:
+        if response.status_code == 429:
+            retry_after = retry_after_seconds(response.headers.get("retry-after"))
+            delay = retry_after if retry_after is not None else min(5 * (2 ** attempt), 60)
+            defer_provider_host(validated, delay)
+            if attempt + 1 == IMAGE_FETCH_ATTEMPTS:
+                raise ValueError("Image source is rate limited; retry later")
+            if delay > MAX_RATE_LIMIT_COOLDOWN_SECONDS:
+                raise ValueError("Image source is rate limited; retry later")
+            continue
+        if response.status_code >= 500:
             if attempt + 1 == IMAGE_FETCH_ATTEMPTS:
                 raise ValueError("Image provider rejected the image request")
             await asyncio.sleep(min(0.25 * (2 ** attempt), 1.0))

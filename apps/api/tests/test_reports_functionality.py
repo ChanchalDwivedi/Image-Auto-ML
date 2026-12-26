@@ -48,18 +48,18 @@ def test_authenticated_report_generation_download_and_ownership(tmp_path: Path, 
     app.dependency_overrides[get_settings] = lambda: settings
     try:
         with TestClient(app) as client:
-            created = client.post(f"/api/v1/projects/{project_id}/reports/evaluation?run_id={run_id}")
+            created = client.post(f"/api/v1/projects/{project_id}/reports/evaluation?run_id={run_id}&architecture=MobileNetV3-Large")
             assert created.status_code == 201, created.text
             report = created.json()
             assert report["status"] == "ready" and len(report["checksum_sha256"]) == 64
-            downloaded = client.get(f"/api/v1/projects/{project_id}/reports/evaluation/download?run_id={run_id}")
+            downloaded = client.get(f"/api/v1/projects/{project_id}/reports/evaluation/download?run_id={run_id}&architecture=MobileNetV3-Large")
             assert downloaded.status_code == 200 and downloaded.content.startswith(b"%PDF")
             chart = client.get(f"/api/v1/projects/{project_id}/models/MobileNetV3-Large/{run_id}/charts/val_accuracy?format=svg")
             assert chart.status_code == 200 and chart.headers["content-type"].startswith("image/svg+xml") and b"val_accuracy" in chart.content
             chart_png = client.get(f"/api/v1/projects/{project_id}/models/MobileNetV3-Large/{run_id}/charts/comparison?format=png")
             assert chart_png.status_code == 200 and chart_png.headers["content-type"].startswith("image/png") and chart_png.content.startswith(b"\x89PNG")
             app.dependency_overrides[require_identity] = lambda: VerifiedIdentity(other, "other@example.test")
-            denied = client.get(f"/api/v1/projects/{project_id}/reports/evaluation/download?run_id={run_id}")
+            denied = client.get(f"/api/v1/projects/{project_id}/reports/evaluation/download?run_id={run_id}&architecture=MobileNetV3-Large")
             assert denied.status_code == 404
             denied_chart = client.get(f"/api/v1/projects/{project_id}/models/MobileNetV3-Large/{run_id}/charts/val_accuracy?format=svg")
             assert denied_chart.status_code == 404

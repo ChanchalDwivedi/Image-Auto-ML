@@ -3,6 +3,12 @@
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
+from app.core.pipeline_settings import (
+    MIN_SUPPORTED_IMAGES_PER_CLASS,
+    SUPPORTED_LEGACY_ANALYSIS_TARGETS,
+    SUPPORTED_PRIOR_FIXED_TARGETS,
+    TARGET_IMAGES_PER_CLASS,
+)
 
 
 Architecture = Literal["ResNet50", "EfficientNetV2-S", "MobileNetV3-Large", "ConvNeXt-Tiny", "ViT-B/16"]
@@ -42,8 +48,11 @@ class ClassAnalysis(BaseModel):
     negative_queries: list[str] = Field(default_factory=list, max_length=5)
     acquisition_difficulty: Literal["low", "moderate", "high"]
     complexity: Literal["simple", "moderate", "visually_similar"]
-    target_images_min: int = Field(ge=100, le=500)
-    target_images_max: int = Field(ge=100, le=500)
+    # Keep prior analysis values readable while new analyses use the current
+    # bounded smoke target. The worker caps saved values at collection time.
+    # Bounds must include saved legacy targets; valid pairs are restricted below.
+    target_images_min: int = Field(ge=MIN_SUPPORTED_IMAGES_PER_CLASS, le=500)
+    target_images_max: int = Field(ge=MIN_SUPPORTED_IMAGES_PER_CLASS, le=500)
 
     @field_validator("normalized_label")
     @classmethod
@@ -54,15 +63,14 @@ class ClassAnalysis(BaseModel):
 
     @model_validator(mode="after")
     def valid_targets(self) -> "ClassAnalysis":
-        if self.target_images_max < self.target_images_min:
-            raise ValueError("Image target range is reversed")
-        target_range = {
-            "simple": (100, 150),
-            "moderate": (150, 250),
-            "visually_similar": (250, 500),
-        }[self.complexity]
-        if (self.target_images_min, self.target_images_max) != target_range:
-            raise ValueError("Image targets do not match the difficulty policy")
+        current = (self.target_images_min, self.target_images_max)
+        allowed_targets = {
+            (TARGET_IMAGES_PER_CLASS, TARGET_IMAGES_PER_CLASS),
+            SUPPORTED_LEGACY_ANALYSIS_TARGETS[self.complexity],
+        }
+        allowed_targets.update((target, target) for target in SUPPORTED_PRIOR_FIXED_TARGETS)
+        if current not in allowed_targets:
+            raise ValueError("Image target must match the current setting, a supported prior setting, or a saved analysis")
         for value in [*self.visual_criteria, *self.search_queries, *self.negative_queries]:
             if not 2 <= len(value.strip()) <= 160:
                 raise ValueError("Analysis term length is invalid")

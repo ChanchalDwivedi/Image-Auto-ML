@@ -72,7 +72,7 @@ export function PlaygroundPanel({ models, defaultModelId, projectId, inferencePa
       setPredictions(Object.entries(payload.scores).map(([label, probability]) => ({ label, probability })).filter((item) => Number.isFinite(item.probability)));
       window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Prediction complete", priority: 4, durationMs: 4200 } }));
       setLatencyMs(Math.round(performance.now() - started)); setStatus("idle");
-    } catch (cause) { window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Error", priority: 5, durationMs: 3200 } })); setStatus("error"); setError(cause instanceof Error ? cause.message : "Prediction failed safely."); }
+    } catch { window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Error", priority: 5, durationMs: 3200 } })); setStatus("error"); setError("We couldn’t run your model just now. Please try again shortly."); }
   }
 
   async function submitFeedback() {

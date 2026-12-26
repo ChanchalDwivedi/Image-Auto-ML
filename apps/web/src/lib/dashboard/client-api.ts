@@ -2,7 +2,12 @@ export class DashboardApiError extends Error {
   readonly status: number;
   constructor(status: number) {
     super(status === 401 ? "Your session has expired. Sign in again." :
-      status === 404 ? "This item was not found." : "The service could not load this data. Try again.");
+      status === 403 ? "You don’t have permission to do that." :
+      status === 404 ? "We couldn’t find that item." :
+      status === 409 ? "This item has changed. Refresh the page and try again." :
+      status === 429 ? "Too many requests. Please wait a moment and try again." :
+      status >= 500 ? "The service is currently unavailable. Please try again shortly." :
+      "We couldn’t complete that request. Please check your information and try again.");
     this.status = status;
   }
 }
@@ -13,7 +18,9 @@ export async function dashboardRequest<T>(path: string, options: { method?: "GET
     headers: options.body === undefined ? options.headers : { "Content-Type": "application/json", ...options.headers },
     credentials: "same-origin", cache: "no-store", signal: options.signal,
   });
-  if (!response.ok) throw new DashboardApiError(response.status);
+  if (!response.ok) {
+    throw new DashboardApiError(response.status);
+  }
   return await response.json() as T;
 }
 

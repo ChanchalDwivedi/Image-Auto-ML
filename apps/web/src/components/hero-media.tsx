@@ -33,6 +33,6 @@ export function HeroMedia({ text }: { text: string }) {
       <source src={videoUrl} />
     </video> : null}
     <div className="hero-video-shade" aria-hidden="true" />
-    <div className="hero-copy-overlay"><div className="hero-type-heading" role="heading" aria-level={2} aria-label={text}><span className="hero-typewriter-text">{text.slice(0, charCount)}</span><span className="hero-type-caret" aria-hidden="true">|</span></div></div>
+    <div className="hero-copy-overlay"><h1 className="hero-type-heading" aria-label={text}><span className="hero-typewriter-text">{text.slice(0, charCount)}</span><span className="hero-type-caret" aria-hidden="true">|</span></h1></div>
   </div>;
 }

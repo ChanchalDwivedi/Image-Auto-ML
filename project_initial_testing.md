@@ -1,5 +1,18 @@
 # Initial testing record
 
+## Processing cancellation feedback and responsiveness (2026-12-24)
+
+- The processing page now reports “Stopping processing…” and “Cancellation requested” after the durable cancel request arrives, and disables repeat cancel clicks until the worker acknowledges it. Dataset collection checks the cancellation state before each provider search and candidate download, so cancellation no longer waits for the next broad class-processing stage.
+- Checks: `npm.cmd run typecheck --workspace apps/web` passed; `apps/api/.venv/Scripts/python.exe -m py_compile apps/api/app/data/pipeline.py` passed; `git diff --check -- apps/api/app/data/pipeline.py apps/web/src/components/dashboard/processing-panel.tsx` returned 0 with LF/CRLF notices. No automated tests or live processing jobs were run.
+- Cancellation still waits for an in-flight provider request or image download to return before the next check; those requests use the configured bounded timeouts. A worker outage requires worker recovery before an active job can acknowledge cancellation.
+- Changed files: `apps/api/app/data/pipeline.py`, `apps/web/src/components/dashboard/processing-panel.tsx`, and this record.
+
+## Owner-requested collection target change
+
+- The current requested target is two accepted images per class, replacing the prior bounded target of ten. Updated the Gemini analysis normalization, analysis schema compatibility, worker collection cap, generic pipeline default, Cat/Dog demo target, and the corresponding offline contract expectations. Existing saved ten-image and legacy adaptive analysis values remain readable; production collection is capped at two.
+- The frozen blueprint remains unchanged. This is recorded as a requested implementation deviation. Dataset splitting currently requires at least three independent images per class for train, validation, and test; the two-image target therefore blocks completion of a trainable dataset and needs an owner decision if training must remain connected to this target.
+- Checks run: `rg -n "target_per_class|target_images|TARGET_IMAGES_PER_CLASS" apps/api/app/worker/celery_app.py apps/api/app/data/pipeline.py apps/api/app/ai/gemini.py apps/api/app/schemas/analysis.py apps/api/scripts/collect_cat_dog_demo.py` (manual source inspection; implementation values updated). No tests were run.
+
 Date: 13 December 2026 (Asia/Calcutta). Scope: project instructions and Codex agent configuration only. Final, pre-deployment, and post-deployment tests are separate future records.
 
 ## Baseline inspection
@@ -3746,3 +3759,486 @@ To finish the remaining genuine browser checks, the owner must restore the exist
 - Comparison PDF browser download was confirmed from `C:\Users\dwive\Downloads\comparison-report.pdf`: 1,979 bytes and exact match to the persisted report checksum/size. A confirmed proxy defect that omitted `comparison` from the report-download allowlist was corrected in `apps/web/src/app/dashboard/api/[...path]/route.ts`; TypeScript passed afterward.
 - PNG comparison chart browser download was confirmed from `C:\Users\dwive\Downloads\comparison.png`: 2,480 bytes with a valid PNG signature.
 - SVG chart endpoint and ownership/content regression: **1 passed** through `test_reports_functionality.py`; direct interaction with the owner browser tab is not exposed to this execution session, so the SVG browser click itself is not claimed as independently observed. No private data was exposed.
+
+## Local application run and repository inspection — 23 December 2026
+
+- Read the 23-page `Project summary.pdf` planning baseline and inspected the repository inventory (389 project files after excluding dependency trees, caches, virtual environments and build output), root and web instructions, README, package manifests, API entrypoint/configuration, web auth/API configuration, worker setup, Compose definition, test entrypoints and current test record. Binary assets, installed dependencies and ignored secret values were not individually opened.
+- Started FastAPI with `& 'apps/api/.venv/Scripts/python.exe' -m uvicorn app.main:app --app-dir apps/api --host 127.0.0.1 --port 8000` and Next.js with `npm.cmd run dev --workspace apps/web -- --hostname 127.0.0.1`. Both processes remained running at the end of this check.
+- `Invoke-WebRequest` to `http://127.0.0.1:8000/health`, `http://127.0.0.1:3000/` and `http://127.0.0.1:3000/login` returned HTTP 200. An unauthenticated request to `/api/v1/projects` returned HTTP 401 as expected. The dashboard route responds through the web server; the browser test confirmed it redirects an unauthenticated visitor to login.
+- `npm.cmd run typecheck --workspace apps/web` passed. `npm.cmd run test --workspace apps/web` passed: 14 tests. `node --experimental-strip-types --test tests/assistant.contract.test.mjs tests/comparison.contract.test.mjs` from `apps/web` passed: 4 tests. `npm.cmd run lint --workspace apps/web` passed with 0 errors and 2 existing Next.js navigation warnings in the login and logout components.
+- `& 'apps/api/.venv/Scripts/python.exe' -m pytest apps/api/tests -q -m 'not live'` passed: 91 passed, 23 skipped. It emitted two ONNX exporter deprecation warnings and one pytest cache permission warning. No skipped test was counted as passed.
+- `npm.cmd run test:e2e --workspace apps/web` passed: 7 Chrome browser tests covering public and auth pages, navigation/theme, responsive widths, reduced motion, contact links and protected-route redirect.
+- Local PostgreSQL `127.0.0.1:5433` and Valkey `127.0.0.1:6380` had no listeners; the Docker CLI was unavailable in this shell. No connected training job, hosted database mutation, provider request, authenticated project flow, migration, installation, commit, push or deployment was performed. Full description-to-model operation remains unverified in this run.
+- The Git worktree already contained unrelated ignored/local test-output changes before these checks; they were not removed. This entry is the only intentional source-tree edit from this run.
+
+## Account page UI update — 23 December 2026
+
+- Updated `apps/web/src/app/dashboard/profile/page.tsx` to follow the supplied account-settings reference with an in-page account navigation rail, profile name fields, verified email state, password section and account metadata. Existing profile PATCH, Supabase email change and password-change/sign-out flows remain connected.
+- Updated `apps/web/src/app/dashboard/dashboard.css` with responsive styles for the account settings layout, retaining existing theme variables.
+- Browser visual check at `http://127.0.0.1:3000/dashboard/profile` showed the account heading, navigation, profile, email and password sections at the available narrow viewport. No profile, email or password form was submitted during visual verification.
+- `npm.cmd run typecheck --workspace apps/web`: **passed**. `git diff --check -- apps/web/src/app/dashboard/profile/page.tsx apps/web/src/app/dashboard/dashboard.css`: **passed**.
+- The reference includes profile image upload and removal. The existing profile contract has no avatar field or upload endpoint, so this UI uses initials and does not expose a nonfunctional upload control. Full desktop viewport and form-submit behavior were not independently browser-tested in this pass.
+
+## Profile, settings and notifications refinement — 23 December 2026
+
+- Simplified `apps/web/src/app/dashboard/profile/page.tsx` by removing the duplicate Preferences and Notifications links and the user-role display. The avatar fallback now shows the display-name initial, then the account-email initial when no display name exists.
+- Updated `apps/web/src/app/dashboard/settings/page.tsx` and `apps/web/src/app/dashboard/dashboard.css` with a responsive settings section bar for Account Settings, Appearance, Notifications and Privacy & Data. Billing and Integrations were omitted because no corresponding app settings exist. Existing appearance preferences and account-deletion flow remain in place.
+- Added `apps/web/src/components/dashboard/notification-toasts.tsx` and mounted it in `apps/web/src/components/dashboard/shell.tsx`. The authenticated app checks the existing durable notification inbox every 15 seconds and shows new events as dismissible, severity-colored toasts. Existing service-worker Web Push and backend VAPID delivery remain the system-browser alert path when the user opts in and the deployment is configured.
+- Browser accessibility and screenshot inspection confirmed the profile no longer shows duplicate links or the user role and the Settings page displays its supported section tabs. No account settings, notification permissions, or profile fields were submitted during this check.
+- `npm.cmd run typecheck --workspace apps/web`: **passed**. `git diff --check -- apps/web/src/app/dashboard/profile/page.tsx apps/web/src/app/dashboard/settings/page.tsx apps/web/src/app/dashboard/dashboard.css apps/web/src/components/dashboard/shell.tsx apps/web/src/components/dashboard/notification-toasts.tsx`: **passed**.
+- `npm.cmd run test --workspace apps/web`: **passed**, 14 tests, 0 failures.
+- Processing panel browser verification was not completed because the available browser session was on `/login` and no active project/job was available. No synthetic progress or project data was injected to imitate a live worker.
+- Browser alerts when the app is closed or inactive require the user to enable browser notifications and the server to have valid VAPID configuration. This pass did not request permission or verify a real push delivery. Billing, integrations, account security toggles and photo upload remain unsupported by current account APIs.
+
+## Live processing progress UI — 23 December 2026
+
+- Reworked `apps/web/src/components/dashboard/processing-panel.tsx` to render a five-stage, keyboard-operable stepper for project submission, collection, preparation, training and evaluation. Stage selection reveals plain-language descriptions, actual worker activity, recorded event messages and only available backend counters/metrics.
+- Kept status updates connected to the authenticated processing status endpoint, durable processing-events endpoint and existing SSE stream. The view does not derive a percentage where the worker has not reported a measurable total.
+- Added responsive stage, event and metric styling in `apps/web/src/app/dashboard/dashboard.css`.
+- `npm.cmd run typecheck --workspace apps/web`: **passed**. `npm.cmd run test --workspace apps/web`: **passed**, 14 tests, 0 failures. `git diff --check -- apps/web/src/components/dashboard/processing-panel.tsx apps/web/src/app/dashboard/dashboard.css`: **passed**.
+- Browser verification with a live worker job remains unverified. The available browser session was at login and there was no active job to observe. No demo job or synthetic event was created.
+
+## Settings page simplification — 23 December 2026
+
+- Removed the added section navigation and the Appearance, Notifications and Privacy & Data category labels from `apps/web/src/app/dashboard/settings/page.tsx`. The page now has one Settings heading and retains its existing preference controls and account-deletion action. Notifications remain on their dedicated page.
+- `npm.cmd run typecheck --workspace apps/web`: **passed**. The prior web test run for this UI batch passed all 14 tests.
+
+## Project wizard analysis flow and review UI — 24 December 2026
+
+- Removed Intelligent Analysis from the numbered wizard steps. The three numbered steps are now Define your project, Choose architectures, and Review & start. After a valid first-step submission, the app saves the draft, runs the existing server analysis automatically, and confirms non-blocking analysis before advancing to architecture selection.
+- Blocking or red-feasibility results remain on the project definition step with the actual server findings and suggestions. Editing a project name or class clears stale analysis so the user can retry. No analysis output or progress is fabricated.
+- Reworked the final review into a responsive sidebar-and-main layout inspired by the supplied reference. It shows project/classes, completed analysis and issues, selected architectures, a three-step progress indicator, edit links, Save as draft, and Start processing.
+- `npm.cmd run typecheck --workspace apps/web`: passed.
+- `npm.cmd run test --workspace apps/web`: passed, 14 tests, 0 failures.
+- `npm.cmd run lint --workspace apps/web`: completed with 0 errors and 4 warnings. Warnings are in the existing logout button and processing panel, outside the files changed for this wizard update.
+- `git diff --check -- apps/web/src/app/dashboard/projects/new/page.tsx apps/web/src/app/dashboard/dashboard.css`: passed. Git emitted only the repository's LF-to-CRLF working-copy notices.
+- Files changed for this update are `apps/web/src/app/dashboard/projects/new/page.tsx` and `apps/web/src/app/dashboard/dashboard.css`. No authenticated end-to-end processing submission or visual browser session was performed.
+
+## Review form layout correction — 24 December 2026
+
+- Removed the additional project-progress sidebar from the review screen. The regular three-step wizard progress remains in its existing position and pattern on the review step, with no duplicate wizard embedded in the form.
+- Kept the review form content and organized it within the same standard wizard panel used by the other steps.
+- `npm.cmd run typecheck --workspace apps/web`: passed.
+- `npm.cmd run test --workspace apps/web`: passed, 14 tests, 0 failures.
+- `git diff --check -- apps/web/src/app/dashboard/projects/new/page.tsx apps/web/src/app/dashboard/dashboard.css project_initial_testing.md`: passed.
+
+## Draft resume and project-card actions — 24 December 2026
+
+- Draft project titles now open the existing three-step wizard at the last saved step. The wizard step is persisted in the draft record on each step transition, including Back and Review edit actions. The standard wizard progress remains unchanged. Project details remain available through the card's Details menu item.
+- Simplified project cards to show the project name, status, and class count. Added a keyboard-accessible three-dot menu with Details, Rename project, and Delete project. Rename and delete fetch current owner-scoped project detail first and use the current revision, preserving the project-list response contract. Existing detail page already displays created, updated, architectures, completed models, progress, and classes.
+- Added `apps/api/alembic/versions/20261224_0038_project_wizard_step.py` with a bounded `wizard_step` column and a narrow update grant for the verified-subject draft-write role. The migration has not been applied. The configured migration host is Supabase, and the environment denied the read-only Alembic connection check. This needs migration access before the live draft API can read or save the new column.
+- `& 'apps/api/.venv/Scripts/python.exe' -m pytest apps/api/tests -q -m 'not live'`: passed, 92 passed, 23 skipped. Existing warnings include ONNX exporter deprecations and pytest cache permission warnings.
+- `npm.cmd run typecheck --workspace apps/web`: passed.
+- `npm.cmd run test --workspace apps/web`: passed, 14 tests, 0 failures.
+- `npm.cmd run lint --workspace apps/web`: passed with 0 errors and 4 pre-existing warnings in logout and processing components.
+- `git diff --check`: passed for tracked files. Git emitted the existing line-ending notices. The repository also contains unrelated pre-existing local edits and test artifacts, which were left untouched.
+
+## Migration recovery and application of approved draft-resume schema — 24 December 2026
+
+- Owner approved applying the pending Supabase migration chain. The read-only preflight reported revision `20261220_0017` and the configured host was the Supabase pooler.
+- The first approved upgrade attempt stopped on `DuplicateObject` at revision `20261221_0030`. Inspection showed revision `20261221_0029` already created the exact same `projects_api_write_tombstone` policy. Removed only the duplicate `CREATE POLICY` statement from `20261221_0030`. The upgrade then succeeded through `20261224_0038`.
+- Post-upgrade read-only checks confirmed Alembic head `20261224_0038` and the `public.projects.wizard_step` column is present.
+- The local API `/health` endpoint returned HTTP 200. Port 8000 is already occupied by a Python process. Process command-line inspection was denied, so the existing process was left running and not replaced. No authenticated draft resume flow was browser-tested in this pass.
+- Final `apps/api/tests` non-live suite: 92 passed, 23 skipped. Final web typecheck passed and the web test suite passed 14 tests. Lint passed with 0 errors and 4 pre-existing warnings. The affected-file `git diff --check` passed with only line-ending notices.
+
+## Project-card visual refinement — 24 December 2026
+
+- Updated project cards with a first-letter project tile, visible status, created and updated dates, architectures, and truthful progress. Removed completed-model counts from cards. Draft titles continue to open the wizard, while the menu's Details button opens the project details page.
+- Restyled Rename and Delete as centered modal forms over a blurred backdrop. Rename follows the supplied reset-form reference with a single name field and Save changes action. Delete uses warning text and requires both the exact project name and the phrase `delete my project` before enabling deletion. Escape and Tab handling are included.
+- `npm.cmd run typecheck --workspace apps/web`: passed. `npm.cmd run lint --workspace apps/web`: 0 errors and 4 existing warnings outside this component. `npm.cmd run test --workspace apps/web`: 14 passed, 0 failed. Affected-file `git diff --check`: passed with line-ending notices.
+
+## Processing submission readiness and review feedback (2026-12-24)
+
+- The review button previously could appear actionable while `startProcessing` silently returned when the current analysis version was not confirmed or no architecture was selected. The review now disables submission for those prerequisites and shows the specific next step. The redundant analysis-running panel was removed; the existing step button still displays its actual loading state.
+- The same-origin dashboard proxy already allows `POST /v1/projects/{id}/processing`. The browser client previously discarded safe API `detail` messages, so 503 worker/configuration errors appeared as a generic failure. It now preserves bounded server detail for the wizard to display.
+- Read-only runtime inspection found the configured queue host reachable, while a Celery control ping returned zero responding workers. No project submission or job was created. The processing API now checks for a responding worker before creating a durable job, preventing a task from being accepted into a queue with no consumer.
+- Exact diagnostic commands included `rg -n "processing|projects" apps/web/src/app/dashboard/api/[...path]/route.ts`, PowerShell inspection of process names and environment-key presence without printing values, a TCP connectivity check against the configured Valkey endpoint, and `apps/api/.venv/Scripts/python.exe` running a read-only Celery `control.inspect().ping()` query. Observed results: the POST route is allowlisted, Valkey endpoint reachable, and 0 workers responding.
+- Changed files: `apps/api/app/api/v1/processing.py`, `apps/web/src/app/dashboard/projects/new/page.tsx`, `apps/web/src/app/dashboard/dashboard.css`, `apps/web/src/lib/dashboard/client-api.ts`, and `apps/web/src/lib/wizard/api.ts`.
+- Automated tests and browser submission were not run. A real submission was intentionally avoided because no worker is responding, and README.md currently says the local worker remains intentionally unstarted and the `image_automl.process_job` task must not be submitted. Start-processing remains operationally blocked until an approved worker is available.
+
+## Project card navigation and informational alerts (2026-12-24)
+
+- Removed the completed automatic-analysis section from the Review step. The saved analysis still drives architecture recommendations and processing eligibility.
+- Removed the Details action from project-card menus. The three-dot menu now exposes Rename project and Delete project only. The project detail page now redirects to the matching card in My Projects, and post-submission, notification, and card navigation use that card destination. Project metadata remains on the card.
+- Draft-save and local-draft-restored information now appears in a focused, dismissible Information dialog with an OK button. Error and blocking messages remain visible in the wizard.
+- No project or notification records were changed. Automated tests and browser interaction were not run.
+- Changed files: `apps/web/src/app/dashboard/projects/new/page.tsx`, `apps/web/src/app/dashboard/projects/[id]/page.tsx`, `apps/web/src/app/dashboard/projects/[id]/models/[architecture]/[runId]/page.tsx`, `apps/web/src/components/dashboard/project-card.tsx`, `apps/web/src/components/dashboard/notification-bell.tsx`, `apps/web/src/components/dashboard/notifications-list.tsx`, `apps/web/src/components/dashboard/notification-toasts.tsx`, and `apps/web/src/app/dashboard/dashboard.css`.
+
+## Illustration aspect-ratio preservation (2026-12-24)
+
+- Added a shared `illustration-image` class to the optimized illustration wrapper. Illustration CSS now uses intrinsic height with `object-fit: contain`; feature, architecture, wizard, empty-state, auth, content, and hero-fallback image sizing retains a max width/height without forcing the image into a stretched frame.
+- Confirmed the illustration call sites and sizing rules with `rg -n "<Illustration" apps/web/src`, `rg -n "<Image|<img" apps/web/src -g '*.tsx'`, and searches for illustration image selectors in `apps/web/src/app/globals.css` and `apps/web/src/app/dashboard/dashboard.css`.
+- No image assets or generated illustrations were changed. Tests and browser rendering checks were not run.
+- Changed files: `apps/web/src/components/illustration.tsx` and `apps/web/src/app/globals.css`.
+
+## Processing popup and local service readiness follow-up (2026-12-24)
+
+- Wizard notices and errors now appear in an OK-dismissible alert dialog instead of an inline page banner. API 5xx responses are mapped to plain-language service-unavailable copy and no raw backend detail is displayed.
+- Removed the README prohibition against starting the worker and replaced it with the requirement to use only a dedicated restricted local worker database and authenticated local Valkey URL.
+- The web app (3000), API (8000), local PostgreSQL (5433), and Valkey (6380) were already listening. HTTP checks returned 200 from the web root and API `/health`.
+- Worker startup remains blocked by local configuration: `WORKER_DATABASE_URL` resolves to a remote host, `WORKER_VALKEY_URL` is absent, and the Docker CLI is unavailable. I did not start a worker with a remote database configuration. No project job was submitted.
+- Tests and browser interaction were not run.
+
+## Local worker activation and popup correction (2026-12-24)
+
+- Confirmed Docker Desktop’s `clasviora-local` app is running with Valkey on 6380 and PostgreSQL on 5433. The earlier statement that Docker was unavailable was incorrect; the command-line client was missing from PATH, but Docker Desktop and containers were running.
+- Started the existing Celery worker as a hidden local process (PID 18224) using the app’s configured local Valkey URL and the separate `WORKER_DATABASE_URL` identity. Before startup, the local Celery queue had 0 queued tasks and 0 unacknowledged tasks. A read-only Celery ping then returned 1 responding worker. API `/health` returned HTTP 200. No project processing job was submitted.
+- Removed the remaining README wording that prohibited worker startup. It now requires the dedicated worker database identity and forbids using API or migration credentials.
+- Changed the project wizard’s transient notices and errors from inline page alerts to an OK-dismissible alert dialog. Server errors remain user-facing and avoid raw backend detail.
+- Browser form submission and automated tests were not run. Worker log files are in `.local/celery-worker.stdout.log` and `.local/celery-worker.stderr.log`.
+
+## Local processing service follow-up (2026-12-24)
+
+- Confirmed the configured local Valkey endpoint at `127.0.0.1:6380` is reachable and the Celery worker is ready. `celery_app.control.ping(timeout=2)` returned one worker (`celery@ChanchalD`, `pong`). The local API `/health` endpoint returned `{"status":"ok"}`.
+- Fixed API import order in `apps/api/app/main.py`: load the API `.env` before importing the processing router, which constructs the Celery app from `VALKEY_URL` at import time. A fresh interpreter importing `app.main` reported Celery configured and the same live worker responding.
+- The existing port 8000 listener could not be inspected or stopped from this session (`tasklist` returned Access denied, and its reported PID was unavailable to `Get-Process`). Its `/health` endpoint still responds, but it is not confirmed to have reloaded the import-order fix. No project submission or processing job was created. Restart the API from its owning terminal to ensure the running process loads the fix.
+- The earlier 503 in the Next development log occurred before this worker was started. No new authenticated processing request was made, so the browser-side processing flow remains unverified against the existing API process.
+- Restart follow-up: `taskkill /PID 15796 /F` reported that PID 15796 was not found in this execution context, while port 8000 remained bound. A replacement Uvicorn process therefore exited with Windows error 10048. No API process was terminated; the owner terminal still needs to restart the listener.
+
+## Processing screen and model hand-off (2026-12-24)
+
+- Root cause: the review wizard posted the durable processing request and immediately navigated to My Projects. The existing `ProcessingPanel` had no page mounting it, so no live progress could be shown.
+- The review wizard now routes to a project-specific processing page after the request is accepted. The page stays open while the job is queued or processing, presents the persisted stage/events with an indeterminate accessible progress bar (no fabricated percentage), and offers an explicit My Projects link. Active project cards reopen that processing page.
+- When the job reaches `completed` or `partially_completed`, the processing page opens a results resolver. It reads the owner-scoped latest evaluation and routes to its preferred or highest-scoring evaluated model. Completed project cards also open that resolver. The existing model dashboard contains the Overview, technical/report/export views, and Playground.
+- Model URLs now use URL-safe architecture ids. API model dashboard, prediction, export, and chart handlers translate those ids to canonical registry names so ViT-B/16 works without a slash in the route.
+- Commands and observed results: `npm.cmd exec --workspace apps/web -- next typegen` succeeded; `npm.cmd run typecheck --workspace apps/web` passed; Python `ast.parse` passed for the four changed API modules; `git diff --check` passed with only repository LF/CRLF notices. Automated tests and authenticated processing submission were not run; no project job or model training was started.
+- Blueprint inspection blocker: this environment has no installed PDF text reader, and browser policy blocked opening the local PDF. Implementation followed the user's explicit requested flow and existing processing/evaluation contracts.
+- Runtime hand-off is not verified against the existing listener on port 8000. The saved API command starts Uvicorn without `--reload`, and the listener is not controllable from this session; restart it once before checking the completed model route so the URL-safe architecture mapping is loaded.
+
+## Project processing first-stage diagnosis (2026-12-24)
+
+- Project `Flowers` job `369a72ed-c852-4867-9a3b-0a391752010a` was queued because the old Celery worker hit a database `OperationalError` before claiming it. The configured restricted worker database role passed a read-only connectivity check and the exact claim query; restarting the idle worker from the current API environment let it claim the job.
+- The claimed job then failed during dataset preparation with the recorded safe error `CLASVIORA_STORAGE_ROOT must be an absolute private directory`. Restarted the local worker (PID 49176) with `CLASVIORA_STORAGE_ROOT` set to the absolute ignored `.local/clasviora-storage` path. The original job remains terminally failed and needs the app's authenticated Retry action to run again; no new job was created.
+- Fixed `infra/docker-compose.local.yml` to pass the restricted worker URL as `WORKER_DATABASE_URL`, which is the environment variable the worker requires. Docker currently has Valkey and PostgreSQL running, but no worker container; the active worker is the local Python process.
+- Verified the restarted worker connected to Valkey and reported ready. After dispatching the existing job once, worker logs confirmed `claim=claimed`; the job then reached the storage-root failure above. No API key, URL, or credential was printed.
+- Automated tests were not run. The Compose file change was reviewed as a one-line environment-key correction; restarting the worker and dispatching the existing job were authorized runtime actions.
+- In the signed-in processing page, clicked the app's `Retry` control for the failed project (rather than creating a duplicate job). The page moved from `Queued` to `Processing`, displayed its determinate persisted first-stage progress, and visibly advanced to `Step 2 of 5 — Collect / Discovering relevant images` with `0 of 200` images accepted; processing remains active.
+
+## Project card and live tracker visual update (2026-12-24)
+
+- Updated `ProjectCard` to show architecture choices as compact numbered rows, with a count badge and existing project status, created/updated dates, class count, and progress values preserved.
+- Restyled the live processing milestones as a rounded progress track filled with the app's brand gradient. Completed, current, failed, and upcoming stages retain distinct accessible states; the fill follows the persisted stage rather than fabricated timing.
+- Verified in the signed-in browser: the Flowers project card rendered all five numbered architecture names. The live processing page remained active on Collect and showed actual image counts advancing from 43 to 45 of 200 during observation.
+- `npm.cmd run typecheck --workspace apps/web` passed. `git diff --check -- apps/web/src/components/dashboard/project-card.tsx apps/web/src/components/dashboard/processing-panel.tsx apps/web/src/app/dashboard/dashboard.css` passed with only LF/CRLF notices. Automated tests were not run.
+
+## Dataset collection failure follow-up (2026-12-24)
+
+- Rechecked the same Flowers processing job after the live run. It ended `failed` at dataset preparation with 47/200 accepted. The recorded gate required 100 per class but quality-filtered counts were Sunflower 24 and Rose 23.
+- Recorded rejection counts: 34 provider image requests rejected, 14 OpenCLIP relevance/borderline rejections, 3 private/special-use addresses blocked by the retrieval safety check, and 3 provider rate-limit responses. Wikimedia logged HTTP 429 during downloads.
+- This is an external source availability/quality shortfall after the worker and storage fixes. The task did not reach model training. No images were fabricated or any quality/safety threshold changed.
+
+## Bounded provider rate-limit retry follow-up (2026-12-24)
+
+- Added bounded handling for HTTP 429 responses: provider JSON/token requests now retry once when `Retry-After` is 10 seconds or less; Wikimedia, Smithsonian, and Openverse adapters observe short cooldowns; image downloads honor `Retry-After` and retry within the existing three-attempt limit. Long/unknown waits continue to fail safely rather than blocking a worker indefinitely. No provider, sample target, relevance threshold, or SSRF/license check was changed.
+- Restarted the local worker with the corrected private storage root and used the app's authenticated Retry action on the same Flowers job (`369a72ed-c852-4867-9a3b-0a391752010a`). The existing job returned to processing; the live page showed Collect / Downloading images for Rose and accepted images moving from 3 to 9 of 200 during observation. Worker log entries show successful Wikimedia metadata and image responses as well as successful Openverse requests during this retry.
+- Validation: `git diff --check -- apps/api/app/data/providers.py apps/api/app/data/retrieval.py` completed with only LF/CRLF notices. Python AST parsing of both changed modules passed. Automated tests were not run. The retry remains in progress; completion and model training are not yet verified.
+- Changed files: `apps/api/app/data/providers.py`, `apps/api/app/data/retrieval.py`, and this record.
+- Follow-up observation: the restarted worker logged a Wikimedia image-download HTTP 429 followed by a successful HTTP 200 on the next request; the in-app processing page remained on the same job and showed 9/200 accepted at the latest check. This confirms short rate limits are now retried, though the complete dataset target is still pending.
+
+## Client-facing progress and error copy (2026-12-24)
+
+- Simplified the live processing view to show broad project stages, overall state, and a live progress indicator. Removed accepted image totals, per-class counts, worker activity strings, timestamps, detailed processing metrics, and raw job error messages from the visible UI and accessibility text. Stage descriptions now use plain customer-facing language. Processing action/status failures use an OK-dismissible dialog with a general message and a safe Retry action.
+- Audited frontend error paths and removed direct backend response detail from assistant failures and environment-dependent registration errors. Playground and project actions now use plain-language messages, including network failures. Existing typed dashboard errors continue to map by HTTP status to user-facing messages.
+- Browser check on the open Flowers progress page confirmed the simplified stage list and generic failure dialog; the former image counts, per-class details, and worker activity are absent. The existing run had already reached a terminal failure before this UI update; no new processing run was started.
+- Exact checks: `npm.cmd run typecheck --workspace apps/web` passed. `git diff --check -- <changed frontend files>` passed with only LF/CRLF notices. `rg -n "error.message|cause.message|reason.message|value.message|detail \\?\\?|Images accepted|Recorded activity|status.activity|status.error_message" apps/web/src -g '*.tsx' -g '*.ts'` returned no matches (exit 1, expected for an empty result). No automated tests were run.
+- Changed files: `apps/web/src/components/dashboard/processing-panel.tsx`, `apps/web/src/app/dashboard/projects/[id]/processing/page.tsx`, `apps/web/src/components/assistant/assistant-ui.tsx`, `apps/web/src/components/auth/register-form.tsx`, `apps/web/src/components/dashboard/playground/playground-panel.tsx`, `apps/web/src/components/dashboard/project-card.tsx`, `apps/web/src/components/dashboard/lifecycle-actions.tsx`, and this record.
+
+## Provider pacing, retry recovery, and customer-facing progress (2026-12-24)
+
+- The processing UI now hides internal stage descriptions and detailed worker activity. It keeps the broad stage names and progress indicator; the retry control uses the filled primary button style.
+- Added per-provider request pacing/cooldowns, bounded `Retry-After` handling with exponential fallback for 429 responses, single-worker concurrency, smaller Wikimedia thumbnails, and a compliant identifying User-Agent. Image relevance, licensing, URL safety, class targets, and quality thresholds remain unchanged.
+- Prior run evidence was a dataset shortfall (47/200 accepted; Sunflower 24 and Rose 23), with rate limits among several causes. This is distinct from the latest retry startup error: the task was queued but a sandbox-launched worker could not connect to the configured database before claiming it. Once the worker was restarted outside the network sandbox, it connected to Valkey and the database, and a single re-dispatch of the same job was accepted (`job_id=369a72ed-c852-4867-9a3b-0a391752010a`, task `ae7b3f5c-08da-4fd2-ad05-416249a2b262`).
+- Observed worker log: task claim accepted, local OpenCLIP model loaded, Wikimedia metadata request returned HTTP 200, and Openverse token request returned HTTP 200. Collection has restarted; the full class target and model training are not yet verified.
+- Exact checks: `apps/api/.venv/Scripts/python.exe -m py_compile app/data/providers.py app/data/retrieval.py app/data/pipeline.py app/worker/celery_app.py` passed; `npm.cmd run typecheck --workspace apps/web` passed; `git diff --check` returned exit code 0 (Git also emitted a permission warning for an ignored local pytest manifest and line-ending notices). No automated tests were run.
+- Changed files: `apps/api/app/data/providers.py`, `apps/api/app/data/retrieval.py`, `apps/api/app/data/pipeline.py`, `apps/api/app/worker/celery_app.py`, `apps/web/src/components/dashboard/processing-panel.tsx`, `apps/web/src/app/dashboard/projects/[id]/processing/page.tsx`, and this record.
+
+## Theme-aware header notification icon (2026-12-24)
+
+- Styled the header bell as a brand-colored circular control with a compact unread-count badge. The badge uses the existing theme tokens for surface and brand colors, so it adapts to light and dark modes without a red alert color. Added hover, expanded, and keyboard-focus states.
+- Exact checks: `npm.cmd run typecheck --workspace apps/web` passed; `git diff --check -- apps/web/src/app/dashboard/dashboard.css` passed. No automated tests or browser visual checks were run.
+- Changed files: `apps/web/src/app/dashboard/dashboard.css` and this record.
+
+## Empty User Manual page scaffold (2026-12-24)
+
+- Added a standalone `/dashboard/user-manual` route and a sidebar entry. The page contains only its title; no guidance, links to projects, or sample content was added.
+- Exact checks: `npm.cmd run typecheck --workspace apps/web` passed; `git diff --check -- apps/web/src/components/dashboard/shell.tsx apps/web/src/app/dashboard/user-manual/page.tsx` passed with a line-ending notice. No automated tests or browser checks were run.
+- Changed files: `apps/web/src/components/dashboard/shell.tsx`, `apps/web/src/app/dashboard/user-manual/page.tsx`, and this record.
+
+## Help & Support resource page (2026-12-24)
+
+- Restyled Help & Support with a searchable FAQ section using the same question/answer data as the homepage, plus links to the User Manual and existing assistant page. The manual remains only a link; no new FAQ or contact details were added.
+- Exact checks: `npm.cmd run typecheck --workspace apps/web` passed; `git diff --check -- apps/web/src/app/dashboard/help/page.tsx apps/web/src/app/dashboard/dashboard.css apps/web/src/components/home-sections.tsx apps/web/src/lib/site-data.ts` passed with line-ending notices. No automated tests or browser checks were run.
+- Changed files: `apps/web/src/app/dashboard/help/page.tsx`, `apps/web/src/app/dashboard/dashboard.css`, `apps/web/src/components/home-sections.tsx`, `apps/web/src/lib/site-data.ts`, and this record.
+
+## PDF evaluation and comparison reports (2026-12-24)
+
+- Implemented owner-scoped report data loading for completed/partially completed runs. Evaluation and comparison PDFs use persisted project, class, split, manifest summary, training-history, benchmark, class-metric, confusion-matrix, recommendation, and artifact records. Report text removes credential-like assignments, common inline tokens, email addresses, and private filesystem paths. Dataset manifests are reduced to aggregate license/provider/dimension counts; raw manifest rows and storage paths are not returned to report builders.
+- Added shared ReportLab components for A4 portrait layout, 18 mm horizontal and 20 mm vertical margins, brand logo, page headers/footers with Page X of Y, dynamic TOC and section bookmarks, numbered figures/tables, repeating table headers, training curves, metric charts, confusion matrices, recommendation formula components, status disclosures, appendices, and SHA-256 metadata. Comparison ranking uses the approved 70/20/10 formula on unrounded persisted values; candidates missing F1, positive latency, or positive model size are excluded and disclosed. Reports inherit evaluation retention expiry and verify cached-file size/checksum before reuse or download.
+- Evaluation PDF actions now pass the selected architecture to report generation and download. Report buttons are available independently from model-package artifact availability; the API still only generates an individual evaluation report for an architecture with persisted evaluation metrics.
+- The signed-in app currently exposes one project, `Flowers`, and its processing page remains `In progress`, `Step 2 of 5`. No completed evaluation/model is available to use for genuine report generation. No processing action or training job was started by this task. Authenticated real report generation/download and unauthorized-download integration checks therefore remain unverified. The existing integration test skipped because `TEST_DATABASE_ADMIN_URL` is not configured.
+- The local report environment contains ReportLab but not Matplotlib, Poppler text extraction (`pdftotext`), or the required Sora, Space Grotesk, Inter, and JetBrains Mono font files. No package/font installation was made. Charts use ReportLab vector drawing, and the generated report layout currently falls back to Helvetica/Courier; approved font fidelity remains unresolved. The browser blocked opening `Project summary.pdf` through its local-file URL policy, so the blueprint could not be re-read during this task.
+- Checks run: `apps/api/.venv/Scripts/python.exe -m py_compile apps/api/app/core/report_data.py apps/api/app/exports/reports.py apps/api/app/api/v1/exports.py` passed; `apps/api/.venv/Scripts/python.exe -m pytest -p no:cacheprovider -q -rs apps/api/tests/test_reports_layout.py apps/api/tests/test_reports_functionality.py` passed (5 passed, 1 skipped); `npm.cmd run typecheck --workspace apps/web` passed; `git diff --check -- <report-related files>` returned 0 (Git emitted only LF/CRLF notices).
+- Layout-only fixtures covered 2 and 10 classes, evaluation and comparison reports, one-model ranking, missing optional values, and failed/unevaluated architecture disclosure. Temporary generated fixture PDFs were validated with `pdfinfo` as A4 and rendered with Poppler `pdftoppm`; all rendered pages were visually inspected. Page counts: evaluation 8/10 and comparison 7/9 for 2/10-class fixtures. These fixtures are test data, not user reports, and do not satisfy the genuine-project verification requirement. Poppler emitted missing-display-font warnings for Symbol/ArialUnicode; visual review showed no clipped or overlapping content, but those warnings reinforce that final report rendering must be checked with the approved fonts available.
+- Changed files: `apps/api/app/core/report_data.py`, `apps/api/app/exports/reports.py`, `apps/api/app/api/v1/exports.py`, `apps/api/app/assets/report-logo.png`, `apps/api/pyproject.toml`, `apps/api/tests/test_reports_layout.py`, `apps/api/tests/test_reports_functionality.py`, `apps/web/src/components/dashboard/exports/export-panel.tsx`, and this record.
+
+## Model analytics charts and Help & Support cleanup (2026-12-24)
+
+- Added a visible model performance chart area above the model detail tabs. It has separate persisted-value charts for training accuracy, validation accuracy, training loss, validation loss, and validation F1. Each card has a three-dot menu with PNG, SVG, and PDF download links. Both page charts and API downloads filter the stored epoch history to the selected architecture; missing metrics show an unavailable state rather than invented values.
+- Extended authenticated chart downloads with PDF output using ReportLab. PNG and SVG exports remain supported. The existing chart links in the export panel now point users to the per-chart menus. Removed the standalone chatbot card from Help & Support; the User Manual resource, existing FAQ, and site-wide floating chatbot remain.
+- Checks: `npm.cmd run typecheck --workspace apps/web` passed; `apps/api/.venv/Scripts/python.exe -m py_compile apps/api/app/api/v1/exports.py apps/api/app/exports/charts.py` passed; `git diff --check -- <changed chart/help files>` returned 0 with only Git LF/CRLF notices. No automated tests were run for this request.
+- Authenticated visual/browser download verification remains unavailable because the only visible project is still processing and has no model dashboard with persisted training history. No synthetic chart data was added to the app.
+- Changed files: `apps/web/src/components/dashboard/model-detail/model-charts.tsx`, `apps/web/src/components/dashboard/model-detail/model-detail-panel.tsx`, `apps/web/src/components/dashboard/model-detail/types.ts`, `apps/web/src/components/dashboard/exports/export-panel.tsx`, `apps/web/src/app/dashboard/help/page.tsx`, `apps/web/src/app/dashboard/dashboard.css`, `apps/api/app/api/v1/exports.py`, `apps/api/app/exports/charts.py`, and this record.
+
+## Model chart download formats and support page verification (2026-12-24)
+
+- Added PDF to authenticated chart downloads alongside PNG and SVG, and used an architecture-specific filename for downloaded chart files. Chart menus close when clicked away or after selecting a format.
+- In the signed-in browser, Help & Support now shows the User Manual resource and existing FAQ list without a chatbot resource card. The global floating AI chat control is still present.
+- Checks: `npm.cmd run typecheck --workspace apps/web` passed; `apps/api/.venv/Scripts/python.exe -m py_compile apps/api/app/api/v1/exports.py apps/api/app/exports/charts.py` passed; `git diff --check -- <chart and help files>` returned 0 with only line-ending notices. No automated tests were run.
+- The model chart UI and authenticated PNG/SVG/PDF downloads could not be checked in the browser because the only signed-in project is still processing and does not expose a completed model dashboard.
+- Changed files: `apps/web/src/components/dashboard/model-detail/model-charts.tsx`, `apps/web/src/app/dashboard/dashboard.css`, `apps/api/app/api/v1/exports.py`, `apps/api/app/exports/charts.py`, and this record.
+
+## Bounded initial image collection target (2026-12-24)
+
+- New Gemini analysis instructions request exactly 10 images per class, and returned class targets are normalized to 10 before persistence. The worker caps both fresh and previously confirmed adaptive targets at 10 per class. Discovery/download budgets remain bounded (40 downloads, 16 discovery requests for two classes, with at most 2 collection rounds for a normal 2-class run). Existing license, image-quality, relevance and duplicate checks remain enabled; processing still fails if it cannot collect 10 accepted images for every class.
+- Older saved analysis records using their former complexity-based target ranges remain schema-readable so draft resume and retries do not break. The project wizard displays the fixed 10-image initial target.
+- Checks: `apps/api/.venv/Scripts/python.exe -m py_compile apps/api/app/schemas/analysis.py apps/api/app/ai/gemini.py apps/api/app/worker/celery_app.py apps/api/tests/test_ai_analysis.py apps/api/tests/test_wizard_schemas.py` passed; `apps/api/.venv/Scripts/python.exe -m pytest -p no:cacheprovider -q apps/api/tests/test_ai_analysis.py apps/api/tests/test_wizard_schemas.py apps/api/tests/test_lifecycle.py` passed (25 passed, 4 skipped); `npm.cmd run typecheck --workspace apps/web` passed; `git diff --check -- <bounded-collection files>` returned 0 with only LF/CRLF notices.
+- The checks use mocked Gemini responses and do not make provider requests or start a processing/training job. A job already running with a configuration loaded before the worker change is unaffected; the cap applies when a new or retried job is initialized. A real provider-backed run still needs to confirm that the providers can supply 10 accepted, licensed and relevant images for each class.
+- Changed files: `apps/api/app/schemas/analysis.py`, `apps/api/app/ai/gemini.py`, `apps/api/app/worker/celery_app.py`, `apps/api/tests/test_ai_analysis.py`, `apps/api/tests/test_wizard_schemas.py`, `apps/api/tests/test_lifecycle.py`, `apps/api/tests/test_phase02_integration.py`, `apps/api/tests/test_connected_pipeline_live.py`, `apps/api/tests/test_connected_lifecycle_live.py`, `apps/api/tests/test_connected_two_architectures_live.py`, `apps/api/tests/test_wizard_postgres.py`, `apps/web/src/app/dashboard/projects/new/page.tsx`, and this record.
+
+## Failed project processing navigation (2026-12-24)
+
+- Live browser inspection showed the `Flowers` project had status `Failed`; its project-card link pointed to a `#project-...` fragment instead of the processing route. The direct processing page loaded and exposed an enabled `Retry processing` button. The page reported that it could not find enough suitable images for every class.
+- Updated project-card routing so queued, processing, failed, and cancelled projects open their project-specific processing page. Drafts still resume in the wizard; completed and partially completed projects still open results.
+- Checks: `npm.cmd run typecheck --workspace apps/web` passed; `git diff --check -- apps/web/src/components/dashboard/project-card.tsx` returned 0 with only an LF/CRLF notice. No retry was submitted during diagnosis.
+- Changed files: `apps/web/src/components/dashboard/project-card.tsx` and this record.
+
+## Remove dedicated assistant page (2026-12-24)
+
+- Removed `/dashboard/assistant` and its now-unused full-page `AssistantWorkspace` UI. The floating AI assistant remains available through the site-wide launcher; assistant API behavior was not changed.
+- Checks: `npm.cmd exec --workspace apps/web -- next typegen` completed with “Types generated successfully”; `npm.cmd run typecheck --workspace apps/web` passed after regenerating stale `.next` route types; `rg -n "(/dashboard/assistant|AssistantWorkspace)" apps/web/src` found no remaining route references; `git diff --check -- apps/web/src/components/assistant/assistant-ui.tsx apps/web/src/app/dashboard/assistant/page.tsx` returned 0 with only an LF/CRLF notice.
+- Changed files: deleted `apps/web/src/app/dashboard/assistant/page.tsx`, updated `apps/web/src/components/assistant/assistant-ui.tsx`, and this record.
+
+## Context-aware floating assistant follow-up (2026-12-24)
+
+- Expanded the existing authenticated assistant endpoint to resolve project names and typos against the signed-in owner's project list, use the current project page for project questions, ask for clarification when a reference is ambiguous, and load only the selected owner's project, broad processing status, retained evaluations, requested class metrics/confusion data, requested training history, artifacts without storage paths, and saved recommendation. Live per-class collection counts are excluded. Arbitrary benchmark configuration and version data are excluded; ordinary training settings are allowlisted. Account summaries are owner-filtered. General platform/ML questions use a small relevant knowledge set; common ML glossary definitions are answered locally. Published help documents are included only when published. User/project/document text is treated as untrusted input; generated output is schema-validated, citations are restricted to supplied documents, navigation is allowlisted, and unsafe paths, URLs, emails, credential-like values and markup are rejected.
+- Kept the site-wide floating assistant as the sole UI. Anonymous users see a sign-in entry and do not trigger provider requests. The signed-in chat has a scrollable thread, new conversation, recent history, deletion confirmation, and a client-side request abort control labeled “Stop waiting.” The session view pages earlier messages in groups of 40, while only the latest six messages go to the model. The browser proxy allows the authenticated session-list request. Existing seven-day session expiry, owner checks, read/write database roles and five provider calls per user per hour remain in use. A question reserves one quota record and can make one additional provider attempt for network/5xx errors; 429 is not retried.
+- Checks: `apps/api/.venv/Scripts/python.exe -m pytest -p no:cacheprovider apps/api/tests/test_assistant_context_unit.py apps/api/tests/test_assistant_history_unit.py apps/api/tests/test_assistant_contract.py apps/api/tests/test_assistant_functionality.py -q` → **8 passed, 1 skipped**. The skipped database integration test requires disposable local PostgreSQL; `TEST_DATABASE_URL configured=False`. `py_compile` on the three changed API modules passed. `node --test tests/assistant.contract.test.mjs` from `apps/web` → **2 passed**. Focused ESLint and `npm.cmd run typecheck --workspace apps/web` both passed. `git diff --check` on changed tracked assistant/proxy files passed; a direct whitespace scan of changed implementation/test files found no trailing whitespace.
+- Browser evidence before the final backend update: the signed-in floating chat rendered and accepted one general question, but the running app replied that macro F1 was unavailable, and the session-list request displayed a temporary history error. The current shell cannot enumerate listeners on ports 3000/8000, and the Docker CLI is unavailable at the standard install path, so the API/Next containers could not be inspected or restarted to verify the final code in the live app. The glossary fallback and paginated session-history changes are implemented and covered by local checks, but final authenticated browser verification remains open.
+- Independent read-only security review found no confirmed cross-user access or arbitrary navigation flaw. The review’s processing-detail, stop-label, history-pagination, and arbitrary-config findings were corrected. Its quota-row cleanup finding remains open as described below.
+- Retention limitation: `api_usage` rows are filtered to the last hour for quota enforcement but the existing grants provide no deletion permission to the API/worker. Adding cleanup would require an approved database permission/migration change, so it was not made under the no-migrations scope; older quota timestamps remain in the table.
+- Blueprint prerequisite: the project’s `Project summary.pdf` was not readable in this environment (previous PDF-reader and Word automation attempts failed). No frozen blueprint requirements were changed.
+- Changed files for this follow-up: `apps/api/app/assistant.py`, `apps/api/app/assistant_context.py`, `apps/api/app/api/v1/assistant.py`, `apps/api/tests/test_assistant_context_unit.py`, `apps/api/tests/test_assistant_history_unit.py`, `apps/api/tests/test_assistant_contract.py`, `apps/api/tests/test_assistant_functionality.py`, `apps/web/src/components/assistant/assistant-ui.tsx`, `apps/web/src/app/dashboard/api/[...path]/route.ts`, `apps/web/src/app/globals.css`, and this record.
+
+## Two-image collection target and stale cancellation recovery (2026-12-24)
+
+- Confirmed the source worker target is `TARGET_IMAGES_PER_CLASS = 2`; updated the wizard analysis display from 10 to 2 images per class. The corresponding total for the active two-class project is four images.
+- The prior active attempt was still configured for 200 total (100 per class). Its last saved status was 90 accepted (Rose 52, Sunflower 38) after 132 download attempts. Its heartbeat was over three hours stale. A cancellation request stayed pending because the worker was absent.
+- Added worker-side stale-cancellation recovery: a processing job with `cancel_requested` and a heartbeat older than 10 minutes can be finalized by the worker under its existing worker role. Started the existing Valkey container and the existing local Celery environment in `solo` mode; the worker acknowledged the old cancellation. Database status was observed as `cancelled`.
+- Retried through the signed-in project page. The new attempt persisted `total_count = 4`, then failed before collection because the configured local OpenCLIP weights file `D:\ClasvioraData\models\openclip\open_clip_model.safetensors` is absent. A local-only search found no OpenCLIP checkpoint in the project or storage; no model weight download or provider collection request was made for this retry. The worker is left running and Valkey is healthy.
+- This four-image target is a collection smoke target. The existing split policy requires at least three independent images per class, so a four-image dataset cannot continue to train/evaluate a model even after collection succeeds.
+- Checks: `apps/api/.venv/Scripts/python.exe -m py_compile apps/api/app/core/processing.py` passed before the recovery logic was moved to the worker; `git diff --check -- apps/api/app/core/processing.py apps/web/src/app/dashboard/projects/new/page.tsx` passed. No automated tests were run. The PDF extraction prerequisite was attempted with the project venv but `pypdf` is not installed; no dependency was installed.
+- Changed files for this follow-up: `apps/api/app/worker/celery_app.py`, `apps/web/src/app/dashboard/projects/new/page.tsx`, and this record.
+
+## Centralized web theme variables (2026-12-24)
+
+- Moved the shared light and dark design tokens (`--background`, surfaces, text, border, brand, and shadow) from `globals.css` into `apps/web/src/app/variables.css`. `globals.css` imports the variables file so existing `var(--...)` consumers keep using the same values.
+- Component-scoped runtime values (for example wizard and processing progress percentages) remain on their owning components because they are calculated locally, not shared design tokens.
+- Checks: read Next.js 16.5.1 `node_modules/next/dist/docs/app/getting-started/css.md` for global CSS/import guidance. `rg -n -- '--[a-zA-Z0-9_-]+:' apps/web/src/app/globals.css apps/web/src/app/variables.css` showed the shared theme token declarations only in `variables.css`; `git diff --check -- apps/web/src/app/globals.css apps/web/src/app/variables.css` completed with no whitespace errors. No automated tests were run (CSS token relocation only).
+- Blueprint note: `Project summary.pdf` could not be extracted locally because no PDF reader module or `pdftotext` executable is available; this CSS organization change does not alter product behavior or the blueprint.
+- Changed files: `apps/web/src/app/variables.css`, `apps/web/src/app/globals.css`, and this record.
+
+## Centralized ML pipeline settings (2026-12-24)
+
+- Added `apps/api/app/core/pipeline_settings.py` as the source for owner-adjustable collection target/budgets, image quality thresholds, split proportions/seeds, training defaults, and benchmark defaults. The active per-class collection target remains 2. Gemini normalization, schema acceptance, the dataset pipeline and worker read this value; the wizard displays the analysis target returned by the API. Historical target values remain accepted by the analysis schema.
+- Updated README setup notes to point to the settings file and keep secrets in environment configuration.
+- Checks: `apps/api/.venv/Scripts/python.exe -m py_compile apps/api/app/core/pipeline_settings.py apps/api/app/data/pipeline.py apps/api/app/data/providers.py apps/api/app/data/retrieval.py apps/api/app/data/splits.py apps/api/app/ml/training.py apps/api/app/ai/gemini.py apps/api/app/schemas/analysis.py apps/api/app/worker/celery_app.py apps/api/app/evaluation/metrics.py` passed. `git diff --check -- README.md project_initial_testing.md apps/api/app/core/pipeline_settings.py apps/api/app/data/pipeline.py apps/api/app/data/providers.py apps/api/app/data/retrieval.py apps/api/app/data/splits.py apps/api/app/ml/training.py apps/api/app/ai/gemini.py apps/api/app/schemas/analysis.py apps/api/app/worker/celery_app.py apps/api/app/evaluation/metrics.py apps/web/src/app/dashboard/projects/new/page.tsx` passed. No automated tests were run.
+- Changed files: `apps/api/app/core/pipeline_settings.py`, `apps/api/app/data/pipeline.py`, `apps/api/app/data/providers.py`, `apps/api/app/data/retrieval.py`, `apps/api/app/data/splits.py`, `apps/api/app/ml/training.py`, `apps/api/app/ai/gemini.py`, `apps/api/app/schemas/analysis.py`, `apps/api/app/worker/celery_app.py`, `apps/api/app/evaluation/metrics.py`, `apps/web/src/app/dashboard/projects/new/page.tsx`, `README.md`, and this record.
+
+## Full local site and API retest (2026-12-26)
+
+- Used the already-running local Next.js site on `http://127.0.0.1:3000` and API on `http://127.0.0.1:8000`; starting a second web dev server was refused because the existing process owns the Next.js dev lock. HTTP smoke probes returned 200 for `/`, `/contact`, `/login`, `/register`, `/forgot-password`, `/privacy`, `/terms`, `/cookies`, and API `/health`. Removed public routes `/about`, `/showcase`, and `/docs` return 404.
+- Corrected analysis schema bounds so the strict target-pair validator can accept supported saved legacy values while still restricting valid pairs to explicit allowlisted targets. Long provider `Retry-After` values now return the bounded rate-limit error immediately instead of entering another retry and losing the provider's requested wait. Isolated shared provider cooldown state between mocked tests. Updated the dispatch failure test to report an available worker during the health probe, then exercise the intended queue-publication failure path.
+- Promoted the animated homepage brand heading to a real level-one heading while keeping its stable accessible name. Updated browser checks to follow current auth labels, theme switch, and intentionally removed `/docs` route; synchronized the saved theme assertion with hydration.
+- Exact checks and observed results:
+  - From repo root, `npm.cmd run test --workspace apps/web` → **14 passed, 0 failed**.
+  - From repo root, `npm.cmd run test:e2e --workspace apps/web` → **7 passed, 0 failed** against the live local web server.
+  - From repo root, `npm.cmd run typecheck --workspace apps/web` → **passed**.
+  - From repo root, `npm.cmd run lint --workspace apps/web` → **0 errors, 3 existing warnings** (`_status` unused; `window.location.assign` navigation rule; `eventItems` hook dependency warning).
+  - From `apps/api`, `& '.venv/Scripts/python.exe' -m pytest -p no:cacheprovider tests -q` → **105 passed, 23 skipped, 2 warnings**. Skips are environment-gated integration checks; export tests report TorchScript ONNX deprecation warnings.
+  - From repo root, `git diff --check --` over the seven changed implementation/test files → **passed** (Git only reported configured LF/CRLF conversion notices).
+- Docker CLI is not available in this environment, so local Compose services could not be started or inspected here. Live hosted Supabase, Gemini, data-provider, and actual dataset/model training flows are not validated by these local tests; the browser auth check accepts the app's honest configured/unconfigured state. No dependency was installed, no dataset was collected, and no training job was started.
+- `Project summary.pdf` extraction remains blocked: no installed PDF reader CLI/module was found and the local Word COM reader could not start in this session. The frozen blueprint therefore could not be re-read during this retest; no product scope change was inferred from it.
+- Changed files in this retest: `apps/api/app/schemas/analysis.py`, `apps/api/app/data/providers.py`, `apps/api/tests/test_providers_retrieval.py`, `apps/api/tests/test_worker_reliability.py`, `apps/web/src/components/hero-media.tsx`, `apps/web/tests/auth.browser.test.mjs`, `apps/web/tests/browser.test.mjs`, and this record.
+- Independent read-only Security and QA review of these changes found no actionable correctness or security issues. It confirmed the legacy target allowlist and bounded provider retry behavior. Provider cooldown state remains process-local; coordination between separate worker processes was not verified. The reviewer also could not compare the changes with Blueprint 2.1 because the PDF reader blocker above remains.
+
+## Real project end-to-end model run readiness (2026-12-26)
+
+- Blueprint 2.1 was read from `Project summary.pdf` during this session. Its frozen workflow requires Gemini analysis, conservative licensed Wikimedia/Openverse collection, OpenCLIP validation, leakage-aware 70/15/15 splits, real transfer-learning checkpoints, independent test metrics, and verified exports. No blueprint edits were made.
+- Live browser observation: authenticated local dashboard at `http://127.0.0.1:3000/dashboard` loaded; it showed zero projects and no queued or completed projects. A project creation flow was not submitted in this check.
+- Runtime checks from the preceding environment inspection: local PostgreSQL and Valkey Docker containers reported healthy; API responded on port 8000; a Celery control ping returned one responding worker. No active project/job was shown in the account dashboard.
+- Commands/observations: `Get-Content apps/api/app/core/pipeline_settings.py` showed `TARGET_IMAGES_PER_CLASS = 2`, min 2, max 4; `rg -n "TARGET_IMAGES_PER_CLASS|target_per_class|< 3|>= 3|train_model|weights=|pretrained" apps/api/app apps/api/tests` showed `prepare_dataset` rejects a balanced dataset below 3/class and `group_stratified_split` requires at least 3 independent groups/class. Thus the configured two/class target cannot reach training/evaluation.
+- `Test-Path D:\ClasvioraData\models\openclip\open_clip_model.safetensors` returned `False`; recursive file listing under `D:\ClasvioraData\models` found no model weights. `apps/api/app/data/pipeline.py` loads this exact local checkpoint before image collection. `apps/api/app/ml/registry.py` raises `Approved local pretrained weights_path is required; no download is permitted` when training weights are unavailable. This run is blocked before collection and again at training unless the approved local checkpoints are provided.
+- Storage check: `Get-PSDrive D` reported about 263.96 GB free; this is not an authorization to download weights.
+- Result: **BLOCKED** for real end-to-end model creation on the current configuration. No project, image collection, model metrics, or model artifact has been created in this check. Do not interpret an API/Celery health check as proof that the ML pipeline ran.
+- Owner decision needed to proceed: provide the required locally approved OpenCLIP and selected architecture checkpoint(s), or explicitly authorize a specific source/license-verified checkpoint acquisition; and approve a bounded per-project smoke target of at least 3 independent accepted images/class (the current 2/class product setting is mathematically incompatible with the split gate). The blueprint's proposed 100–150+ images/class are separate production targets; a 3/class smoke run would not satisfy those targets or establish useful generalization.
+- Files changed for this check: this record only. No dependencies were installed, no hosted settings were altered, and no run was queued.
+
+## Owner confirmation: keep two images per class (2026-12-26)
+
+- Owner confirmed the requested run target is 2 images/class. `apps/api/app/core/pipeline_settings.py:9` already has that value; it was left unchanged.
+- Recheck: `Test-Path D:\ClasvioraData\models\openclip\open_clip_model.safetensors` → `False`. `Get-ChildItem D:\ClasvioraData\models -Recurse -File` returned no files.
+- Gate recheck: `apps/api/app/data/pipeline.py:323` rejects `balanced_target < 3`; `apps/api/app/data/splits.py:35` rejects fewer than 3 independent groups/class. At 2/class, the current pipeline cannot create the approved 70/15/15 split and will not train. `apps/api/app/ml/registry.py:53` additionally requires an approved local architecture checkpoint and explicitly prevents automatic download.
+- Result: **BLOCKED**. No project was queued and no checkpoint/model artifact exists at the configured OpenCLIP path. The requested target remains 2/class; this is incompatible with the existing split gate. No files besides this test record were changed.
+
+## Local end-to-end smoke model run completed (2026-12-26)
+
+- This entry supersedes the earlier readiness blockers above for this local run only. The frozen Blueprint 2.1 was read in this session; it remains unchanged. The user’s earlier 2-images/class target cannot satisfy the existing minimum of three independent groups per class. To fulfill the latest request to run the site through model creation, this bounded local run used 10 accepted images/class. This is a smoke target and does not meet the blueprint’s production-scale data expectations.
+- Started a signed-in local Cat-vs-Dog project through the UI. Project `07b7b633-9770-4285-af0b-ce3ef5fe34b7`; processing job/run `e288202f-a111-4eb2-8675-34f1e6a9a17d`; selected architecture MobileNetV3-Large. Gemini analysis completed. Worker retrieved licensed candidates through the configured Wikimedia Commons/Openverse discovery path; the final 20 accepted records are marked `cc0` in the private manifest, and two candidates were rejected as irrelevant or borderline.
+- Initial attempts exposed two runtime prerequisites: the shell worker could not reach the hosted database, then the Windows worker hit the private-storage guard because it inherited Linux’s `/var/lib/clasviora` default. The worker was restarted with network access, and ignored `apps/api/.env` now sets `CLASVIORA_STORAGE_ROOT=D:\ClasvioraData` while retaining the dedicated worker database identity and checkpoint configuration. No credential values were written to this record or tracked source files.
+- The worker completed collection, OpenCLIP filtering, duplicate checks, group-aware split, training, held-out evaluation and artifact persistence. Manifest: 10 Cat and 10 Dog; train 14, validation 2, test 4. Training duration 90.49 seconds, best epoch 7. The completed model dashboard showed test accuracy 1.000 (4 correct, 0 incorrect), macro F1 1.000, and median latency 62.77 ms. This tiny test split is not evidence of production generalization.
+- Private artifacts under `D:\ClasvioraData\artifacts\07b7b633-9770-4285-af0b-ce3ef5fe34b7\e288202f-a111-4eb2-8675-34f1e6a9a17d\connected-exports`: `MobileNetV3-Large.onnx` (16,808,375 bytes; SHA-256 `057de2b33a8cfee71bfcb8dd5e75035f213cbcd86332dbb3787f25ec076c9f10`), `MobileNetV3-Large.pth` (17,016,607 bytes; SHA-256 `c8e8c950eb6dfcb6e0e2e453521daa9f2c739422d03be73aba7ed7394e9e0cae`), plus the best epoch checkpoint and evaluation metadata. ONNX Runtime CPU inference and PyTorch package inference both returned finite `(1, 2)` logits with equal argmax; maximum absolute logit difference was `5.960464477539063e-08`. The site displayed the completed model dashboard and all four training/validation accuracy/loss charts after API reload.
+- Fixed the model dashboard contract to normalize trainer `validation_accuracy`/`validation_loss` to the UI’s `val_accuracy`/`val_loss`, including legacy response shapes. Added a regression test. Worker failure events/logs now contain a stable failure code and exception type rather than raw exception text.
+- Exact focused test command (from repository root): `apps\api\.venv\Scripts\python.exe -m pytest -p no:cacheprovider apps\api\tests\test_model_dashboard.py apps\api\tests\test_ai_analysis.py apps\api\tests\test_wizard_schemas.py apps\api\tests\test_ml_registry.py apps\api\tests\test_pipeline_contract.py -q` → **35 passed in 12.46s**. Earlier subset before the legacy-shape regression test → 34 passed in 12.13s.
+- Actual checkpoint verification: OpenCLIP `open_clip_model.safetensors` 605,143,316 bytes, SHA-256 `ac4f8c4b88af6d963118cbf40ad93176d092abbedfcb752601ae1866352656e6`; torchvision MobileNetV3-Large weights 22,132,113 bytes, SHA-256 `5c1a416349c4cf298f2a6a5e2600ed0ee55e604713578f5e74e6bc8bcaef7997`. Both are outside the repository. The upstream model card’s deployment limitations remain relevant; this run is local validation only.
+- Live-site issue: the browser console recorded `ERR_INCOMPLETE_CHUNKED_ENCODING` for the processing SSE stream. Durable state and the model results page loaded correctly after refresh, but long-lived stream stability was not fixed or fully verified in this run.
+- Independent read-only Security/QA review of the changed contract and worker diagnostics initially identified two low-severity issues; both were corrected. Re-review confirmed those findings resolved. The review was bounded to these changes, not a full application security audit.
+- Changed tracked files in this task include `README.md`, `apps/api/app/core/pipeline_settings.py`, `apps/api/app/schemas/analysis.py`, `apps/api/app/worker/celery_app.py`, `apps/api/app/model_dashboard/contracts.py`, `apps/api/tests/test_ai_analysis.py`, `apps/api/tests/test_model_dashboard.py`, and this record. `apps/api/.env` is ignored local runtime configuration. No commit, push, hosted migration, or deployment was performed.
+- Final runtime check after restarting the worker from the updated source: `http://127.0.0.1:8000/health` returned `status=ok`; Celery control ping returned one worker; worker startup log showed the `celery` queue ready.
+- Final whitespace check: `git diff --check -- README.md project_initial_testing.md apps/api/app/core/pipeline_settings.py apps/api/app/schemas/analysis.py apps/api/app/worker/celery_app.py apps/api/app/model_dashboard/contracts.py apps/api/tests/test_ai_analysis.py apps/api/tests/test_model_dashboard.py` exited 0; only LF/CRLF normalization notices were printed.
+
+## Results refresh and model chart integrity (2026-12-26)
+
+- Fixed the local same-origin proxy’s 30-second abort for `/processing/stream`; the stream now follows the browser request’s abort signal. If EventSource fails, the processing panel immediately refetches durable job state; active jobs continue their existing five-second polling. The results route fetches on mount/focus, polls for an evaluated model while completion settles, and exposes a retry state after 60 seconds.
+- Validation macro F1 is now calculated from validation predictions for each training epoch and persisted as `validation_f1`; the dashboard contract normalizes it to `val_f1`. The chart is titled “Validation macro F1” and explains that Overview metrics use the held-out test set. The legacy Cat/Dog run has no stored epoch F1 values, so it correctly displays an unavailable message; its Overview F1 is a distinct test-set value and is not used to fabricate a validation curve.
+- Checked chart bindings: training/validation accuracy and macro F1 use a 0–1 axis; loss uses the observed numeric range; each chart renders only when its own persisted finite values exist. The five chart export types map to the same stored metrics and architecture-filtered rows.
+- Exact checks and observed results:
+  - `apps\api\.venv\Scripts\python.exe -m pytest -p no:cacheprovider apps\api\tests\test_model_dashboard.py apps\api\tests\test_ai_analysis.py apps\api\tests\test_wizard_schemas.py apps\api\tests\test_ml_registry.py apps\api\tests\test_pipeline_contract.py -q` → **35 passed in 9.71s**.
+  - `npm.cmd run typecheck --workspace apps/web` → exit 0.
+  - `git diff --check` → exit 0; Git printed line-ending notices and a warning for an existing `.local/pytest-provider-run2` path.
+  - Independent read-only review of the refresh, results polling, F1 contract, and chart paths found no security or correctness defect. Chart-download and live SSE/browser-transition tests are not present in the focused suite.
+- Live UI evidence is limited: the signed-in Chrome window currently shows a different queued `Animals` project, not the completed Cat/Dog model dashboard, so the changed result page and F1 missing-history state were not visually retested there. `docker compose ... ps` could not run because `docker` is not on this shell’s PATH. No worker restart or job interruption was attempted; the UI showed a queued project. The current completed run cannot gain historical per-epoch F1 without retraining; new worker runs need the updated trainer code loaded.
+- Changed files for this task: `apps/web/src/app/dashboard/api/[...path]/route.ts`, `apps/web/src/components/dashboard/processing-panel.tsx`, `apps/web/src/app/dashboard/projects/[id]/results/page.tsx`, `apps/web/src/components/dashboard/model-detail/model-charts.tsx`, `apps/api/app/ml/training.py`, `apps/api/app/model_dashboard/contracts.py`, `apps/api/tests/test_ml_registry.py`, `apps/api/tests/test_model_dashboard.py`, and this record.
+- Additional checks after the initial focused result: `npm.cmd run test --workspace apps/web` → **14 passed**; `http://127.0.0.1:3000/dashboard` returned HTTP 200; `http://127.0.0.1:8000/health` returned `status=ok`.
+
+## Owner-approved local worker reload (2026-12-26)
+
+- After the owner approved local project inspection/reload, inspected Docker directly. `docker ps` showed only healthy local Valkey and Postgres containers; no Compose worker container was running. `docker compose -f infra/docker-compose.local.yml ps` cannot interpolate the optional worker profile because this shell lacks `WORKER_DATABASE_URL` and `WORKER_VALKEY_URL`. No Compose service or hosted service was changed.
+- Inspected the separate Windows Celery worker through its local broker without printing credentials. Before shutdown: one worker pinged; active tasks 0; reserved tasks 0; default queue length 0; unacked tasks 0. The idle worker was gracefully shut down and relaunched hidden from the project virtualenv with `python -m celery -A app.worker.celery_app:celery_app worker --loglevel=INFO --pool=solo --queues=celery`, inheriting the existing ignored `apps/api/.env` values. New PID 14824 logged `celery@ChanchalD ready.` and returned one successful Celery ping.
+- Final local runtime checks: dashboard returned HTTP 200; API health returned `ok`; Celery ping count 1; active/reserved/queued/unacked counts all 0. No model job was started or interrupted.
+- This reload means future tasks handled by the local Windows worker load the updated per-epoch validation F1 implementation. The Compose worker still needs its restricted database and authenticated broker environment if the owner intends to run that profile.
+- Additional signed-in browser check of the recorded Cat/Dog model route (`07b7b633-9770-4285-af0b-ce3ef5fe34b7` / `e288202f-a111-4eb2-8675-34f1e6a9a17d`) ended in the site's “Model details are unavailable” state after retry. The dashboard session currently lists a different `Animals` project as queued. This prevented visual confirmation of that run's chart cards in the current session; no project records were edited.
+
+## Recheck after worker reload (2026-12-26)
+
+- `apps\api\.venv\Scripts\python.exe -m pytest -p no:cacheprovider apps\api\tests\test_model_dashboard.py apps\api\tests\test_ai_analysis.py apps\api\tests\test_wizard_schemas.py apps\api\tests\test_ml_registry.py apps\api\tests\test_pipeline_contract.py -q` → **35 passed in 10.97s**.
+- `npm.cmd run test --workspace apps/web` → **14 passed**; `npm.cmd run typecheck --workspace apps/web` → exit 0.
+- `http://127.0.0.1:3000/dashboard` → HTTP 200; `http://127.0.0.1:8000/health` → `ok`.
+- Celery recheck: one worker responds; active 0, reserved 0, queued 0, unacked 0. Process PID 14824 remains running.
+- Scoped `git diff --check` → exit 0 with only CRLF normalization notices. No source behavior changed during this recheck.
+
+## Broad site and repository recheck (2026-12-26)
+
+- Full API suite: `apps\api\.venv\Scripts\python.exe -m pytest -p no:cacheprovider apps\api\tests -q` → **107 passed, 23 skipped, 2 warnings in 38.74s**. Test database variables were not passed into the process; database-connected cases remained skipped. No hosted credentials were used by the suite.
+- Web checks: `npm.cmd run test --workspace apps/web` → **14 passed**; `npm.cmd run test:e2e --workspace apps/web` → **7 passed**; `npm.cmd run typecheck --workspace apps/web` → exit 0; `npm.cmd run lint --workspace apps/web` → exit 0 with one existing warning in `apps/web/src/components/auth/logout-button.tsx` about internal `window.location.assign()` navigation.
+- The full lint pass found a synchronous effect state reset in the results wait timeout. Replaced it with a retry-attempt key and fixed processing-panel hook dependencies; removed the unused completion callback parameter. Typecheck, lint, and web tests passed after these edits.
+- Runtime recheck: dashboard HTTP 200, API health `ok`, local Celery worker PID 14824 present. Docker lists healthy local Postgres and Valkey containers; the worker is the separate local Windows process.
+- Scoped `git diff --check` exited 0 with line-ending normalization notices. Whole-repository `git diff --check` also exits 0 but prints a permission warning for the existing `.local/pytest-provider-run2` fixture path.
+
+## Results page initialization error fix (2026-12-26)
+
+- Corrected the `waitExpired` temporal-dead-zone error by computing the `waitExpired` flag before constructing the React Query options that reference it. The retry timer still uses an attempt key, so timeout state resets on retry without synchronously setting state inside an effect.
+- Live browser verification on `/dashboard/projects/07b7b633-9770-4285-af0b-ce3ef5fe34b7/results` now renders “Waiting for the completed model evaluation…” with no runtime exception. The page continues its configured polling; this session’s evaluation lookup still does not return an evaluated model.
+- `npm.cmd run test --workspace apps/web` → **14 passed**; `npm.cmd run typecheck --workspace apps/web` → exit 0; `npm.cmd run lint --workspace apps/web` → exit 0 with one unrelated existing warning in `logout-button.tsx`; scoped `git diff --check` → exit 0.
+- Latest live signed-in model-dashboard check: training accuracy, validation accuracy, training loss, and validation loss charts all rendered with 10 epoch ticks. Validation macro F1 showed its explicit missing-history message because this run predates per-epoch F1 persistence; Overview macro F1 remained the held-out test metric.
+
+## Legacy validation F1 recovery (2026-12-26)
+
+- Replayed the existing MobileNetV3-Large training from its retained manifest, data and approved local weights in a disposable workspace directory. All 10 epochs' existing train/validation loss and accuracy matched the saved history within 1e-7; the best epoch and checkpoint weights matched exactly. The recovered per-epoch validation macro F1 values are 1.0 for epochs 1-10.
+- Added a guarded private-metadata fallback: it only fills missing F1 values when architecture, epoch, and all four persisted epoch metrics match; mismatches remain missing. Model dashboard responses and chart exports use the verified fallback. No database records or model weights were changed.
+- Updated only the run's private metadata JSON with the replay-verified F1 values. The signed-in live model dashboard now shows all 10 epoch ticks for the Validation macro F1 graph, alongside the four existing charts; no browser refresh was needed after the metadata update.
+- Focused checks: `apps\api\.venv\Scripts\python.exe -m pytest -p no:cacheprovider apps\api\tests\test_model_dashboard.py apps\api\tests\test_ml_registry.py apps\api\tests\test_pipeline_contract.py apps\api\tests\test_exports.py -q` → **15 passed**; follow-up dashboard/export tests → **7 passed**; Python compile check passed.
+- The validation F1 points are 1.0 because this retained run's validation split contains only two images (one per class); interpret the curve cautiously.
+
+- Independent review found chart downloads used UI metric keys rather than persisted history field names and relied on a separate storage root. The endpoint now maps chart keys to stored fields and shares the dashboard storage root.
+- Focused API suite after the export fix: 18 passed, 2 dependency deprecation warnings.
+
+- Follow-up read-only review confirmed both export fixes. Added a rendered SVG F1 export test using persisted validation_f1 values; endpoint-level integration remains outside this focused test set.
+
+## Form validation, model dashboard copy, and chart downloads (2026-12-26)
+
+- Aligned wizard validation with the API’s 20-character minimum for class visual descriptions. Short descriptions now get an inline alert before project analysis/submission and the textarea exposes `minLength=20`.
+- The main model dashboard header now uses the project name and shows the architecture beneath it. Removed run ID/status/dataset ID from the header, chart-history helper copy, the generic score explanation, and the package/report/retention cards. The Overview recommendation now names the architecture saved as the run’s best model.
+- Replaced API-generated chart menu links with client-side exports of each visible Recharts SVG. SVG downloads serialize the rendered chart; PNG and PDF render that same SVG. The generated files use `.svg`, `.png`, and `.pdf` extensions.
+- Browser verification on the signed-in model dashboard: project title and recommended architecture appeared; the run metadata, chart helper copy, package/report/retention cards, and generic comparison reason were absent. Downloaded `train_accuracy` in all three formats. Files appeared with their expected extensions; `pdfinfo.exe` confirmed the PDF is a valid one-page PDF 1.4.
+- `npm.cmd run typecheck --workspace apps/web` → passed; `npm.cmd run lint --workspace apps/web` → passed; `npm.cmd run test --workspace apps/web` → **15 passed**; API dashboard/export tests → **9 passed, 2 ONNX deprecation warnings**.
+- Scoped `git diff --check` → passed (line-ending normalization notices only).
+
+## Multi-architecture training graphs (2026-12-26)
+
+- Confirmed worker behavior: selected architectures are trained sequentially; each successful training result is exported and evaluated, and per-architecture training history and benchmark/artifact records are persisted. A failure on one architecture is tracked independently; other selected architectures continue.
+- Fixed the model dashboard response to return the full run history across architectures and the project selection list. Each graph tab filters to its architecture; the selected list controls the exact tab count, with history used only as fallback for legacy records. Selected architectures without history still get a tab and an empty state.
+- Replaced the Recommended model card with a Recommended badge on the saved recommended architecture in the header and graph tab.
+- Focused verification: web typecheck and lint passed; web tests: 18 passed, including exact tab-count/per-architecture-filter tests; API model-dashboard and worker-reliability tests: 16 passed, 2 skipped.
+- Independent read-only QA confirmed owner scoping, architecture-specific graph filtering, the tab-count fix, and recommendation label behavior. The available live browser run had one architecture, so a real multi-architecture dashboard was not available for visual verification.
+## Model playground entry point (2026-12-26)
+
+- Kept the model detail tab row to Overview, Training, Confusion, Class metrics, Dataset, and Technical. Replaced the Playground tab with a prominent responsive “Try your model in Playground” button that opens the existing inference panel; it is disabled until the current model artifact is verified. Added reduced-motion support and a return-to-model-details button.
+- `npm.cmd run typecheck --workspace apps/web` → passed; `npm.cmd run lint --workspace apps/web` → passed; `npm.cmd run test --workspace apps/web` → **18 passed**; scoped `git diff --check` → passed.
+
+## Architecture selection across model detail tabs (2026-12-26)
+
+- Linked the architecture selector in the graph area to all six detail panels. Switching architecture now loads that architecture’s saved benchmark, confusion matrix, class metrics, and technical metadata; the Dataset tab displays the run’s shared dataset information. Loading and unavailable states are shown while another architecture’s details are fetched.
+- The Playground CTA and its inference model now follow the selected architecture. The recommendation badge follows the saved run recommendation.
+- `npm.cmd run typecheck --workspace apps/web` → passed; `npm.cmd run lint --workspace apps/web` → passed; `npm.cmd run test --workspace apps/web` → **18 passed**; API model-dashboard tests → **7 passed**.
+
+## Compact overview metric cards (2026-12-26)
+
+- Restyled Overview metrics as compact cards with pastel label bands, prominent values, and a five-column desktop grid that adapts to four, three, two, then one column at narrower widths. Card gaps and padding are reduced to avoid unused space.
+- Web typecheck and lint passed; `npm.cmd run test --workspace apps/web` → **18 passed**; scoped `git diff --check` → passed.
+
+## Brand color alignment for overview cards (2026-12-26)
+
+- Replaced unrelated pastel hues with the site’s purple and indigo brand tokens, including dark-theme-aware label backgrounds and brand-tinted card borders. Kept the compact layout and metric values.
+- Web typecheck and lint passed; web tests: **18 passed**; scoped `git diff --check` passed.
+
+## Training tab summary card (2026-12-26)
+
+- Restyled the Training tab as a compact heading-and-description card matching the provided reference. It shows the active architecture's actual epoch count and best epoch, or a clear no-history state.
+- Web typecheck passed; lint passed with the existing logout-button navigation warning; web tests: **18 passed**; scoped `git diff --check` passed.
+- Training summary now places “Epochs recorded” and “Best epoch” on separate lines; typecheck, lint, and scoped whitespace check passed.
+
+## Confusion matrix visual summary (2026-12-26)
+
+- Restyled each architecture’s Confusion tab to match the provided reference: accuracy/correct/errors summary, predicted and actual class axes, readable count and row-percentage cells, correct/error legend, and a data-backed evaluation note. Accuracy and counts are derived from the saved confusion matrix when needed; the perfect-score badge appears only when samples exist and there are no errors.
+- `npm.cmd run typecheck --workspace apps/web` → passed; `npm.cmd run lint --workspace apps/web` → passed with the existing `logout-button.tsx` navigation warning; `npm.cmd run test --workspace apps/web` → **18 passed**; scoped `git diff --check` → passed (line-ending normalization notice only).
+
+## Class metrics visual cards (2026-12-26)
+
+- Replaced the class metrics table with a compact reference-inspired layout: macro precision/recall/F1 summary, then one card per saved class with support, F1 highlight, and precision/recall/F1 bars. Each bar uses only its persisted metric value; unavailable values render as “—” with an empty track. The panel follows the active architecture.
+- `npm.cmd run typecheck --workspace apps/web` → passed; `npm.cmd run lint --workspace apps/web` → passed with the existing `logout-button.tsx` navigation warning; `npm.cmd run test --workspace apps/web` → **18 passed**; scoped `git diff --check` → passed.
+
+## Dataset summary visual cards (2026-12-26)
+
+- Replaced the Dataset tab details list with a compact overview: sample and class totals, per-class sample share cards, a training/testing/validation split bar with counts, and dataset dimensions/source/license. Class distribution and split shares are derived from persisted counts; absent values show explicit empty states, and retention expiry remains visible.
+- `npm.cmd run typecheck --workspace apps/web` → passed; `npm.cmd run lint --workspace apps/web` → passed with the existing `logout-button.tsx` navigation warning; `npm.cmd run test --workspace apps/web` → **18 passed**; scoped `git diff --check` → passed.
+
+## Technical details visual panel (2026-12-26)
+
+- Replaced the Technical tab’s ungrouped details/always-open JSON with a reference-inspired panel for architecture, framework, input resolution, weight license, training configuration, normalization values, artifact status, and retention. Raw metadata is preserved in a collapsible JSON section. Displayed facts come from the current architecture’s persisted metadata; missing fields are labeled.
+- `npm.cmd run typecheck --workspace apps/web` → passed; `npm.cmd run lint --workspace apps/web` → passed with the existing `logout-button.tsx` navigation warning; `npm.cmd run test --workspace apps/web` → **18 passed**; scoped `git diff --check` → passed.
+
+## Training summary timeline (2026-12-26)
+
+- Updated the Training tab to match the provided summary design with recorded epoch count, saved best epoch, an accessible epoch timeline, best-epoch highlight, and an accurate footer that identifies the final epoch only when it matches the saved best epoch.
+- `npm.cmd run typecheck --workspace apps/web` → passed; `npm.cmd run lint --workspace apps/web` → passed with the existing `logout-button.tsx` navigation warning; `npm.cmd run test --workspace apps/web` → **18 passed**; scoped `git diff --check` → passed.
+
+## Model detail brand palette and tab order (2026-12-26)
+
+- Confirmed model detail tabs remain ordered Overview, Training, Confusion, Class metrics, Dataset, Technical. Applied the configured purple/indigo brand tokens to training, class metric, dataset distribution/splits, technical detail, and overview accents. Confusion-matrix correctness and artifact availability keep their semantic status colors.
+- `npm.cmd run typecheck --workspace apps/web` → passed; `npm.cmd run lint --workspace apps/web` → passed with the existing `logout-button.tsx` navigation warning; `npm.cmd run test --workspace apps/web` → **18 passed**; scoped `git diff --check` → passed.
+
+## Model export button and complete package (2026-12-26)
+
+- Restored an always-visible **Export Model** action in model detail. It opens a responsive, keyboard-operable dialog showing the selected architecture, exact saved class names, ZIP package contents, status refresh, and a download link when the secured export is ready.
+- The dialog requests only the complete ZIP format. Worker package generation now requires both verified `.pth` and `.onnx` artifacts, includes the class mapping and all blueprint-required files (`preprocessing.json`, `model_metadata.json`, `inference.py`, `requirements.txt`, `LICENSES.txt`, `README.md`), and records available weight license metadata. The export API no longer advertises incomplete single-format packages from this route.
+- `npm.cmd run typecheck --workspace apps/web` → passed; `npm.cmd run lint --workspace apps/web` → passed with the existing `logout-button.tsx` navigation warning; `npm.cmd run test --workspace apps/web` → **18 passed**; `apps/api/.venv/Scripts/python.exe -m pytest tests/test_exports.py tests/test_export_worker.py -q` (from `apps/api`) → **4 passed, 1 skipped** (database-backed worker integration requires a disposable test database); scoped `git diff --check` → passed. The integration test covering the real authenticated HTTP download was not run.

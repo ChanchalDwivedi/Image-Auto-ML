@@ -35,7 +35,7 @@ test("auth routes render configured or honest unconfigured states and recovery e
   assert.equal(await invalidVerification.count() > 0, true);
   await page.goto(`${baseUrl}/verify-email?state=verified`);
   assert.equal(await page.getByText("Email verified successfully!", { exact: true }).count(), 0);
-  assert.equal(await page.getByRole("button", { name: "Resend verification email" }).count(), 1);
+  assert.equal(await page.getByRole("button", { name: "Resend verification code" }).count(), 1);
   await page.close();
 });
 
@@ -45,7 +45,7 @@ test("registration fields, independent eyes, strength and consent remain accessi
   assert.equal(await page.locator(".auth-card").isVisible(), true);
   const unconfigured = await isAuthUnconfigured(page);
   assert.equal(await page.getByRole("button", { name: "Create account" }).isDisabled(), unconfigured);
-  const googleButton = page.getByRole("button", { name: "Continue with Google" });
+  const googleButton = page.getByRole("button", { name: "Sign up with Google" });
   assert.equal(await googleButton.isDisabled(), true);
   await page.getByLabel("Password", { exact: true }).fill("long enough Passphrase 123!");
   await page.getByLabel("Confirm password", { exact: true }).fill("different passphrase");

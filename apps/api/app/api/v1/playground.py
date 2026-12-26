@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from starlette.concurrency import run_in_threadpool
 
 from app.core.auth import VerifiedIdentity, require_identity
+from app.core.architectures import canonical_architecture
 from app.core.config import Settings, get_settings
 from app.playground import (MAX_UPLOAD_BYTES, FeedbackInput, FeedbackResponse,
                             PredictionResponse, infer, save_feedback,
@@ -20,6 +21,7 @@ router = APIRouter(prefix="/api/v1", tags=["playground"])
 async def predict(project_id: UUID, architecture: str, run_id: UUID, request: Request,
                   identity: VerifiedIdentity = Depends(require_identity),
                   settings: Settings = Depends(get_settings)) -> PredictionResponse:
+    architecture = canonical_architecture(architecture)
     content_type = request.headers.get("content-type", "").split(";", 1)[0].lower()
     if content_type not in {"image/jpeg", "image/png"}:
         raise HTTPException(status_code=415, detail="Upload a JPEG or PNG image")

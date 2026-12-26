@@ -21,7 +21,7 @@ def result_for(case: str, feasibility: str, kind: str | None = None) -> dict:
         "classes": [{"class_index": i, "normalized_label": name,
             "visual_criteria": ["visible shape and color"], "search_queries": [f"licensed {name} image"],
             "negative_queries": ["illustration"], "acquisition_difficulty": "moderate",
-            "complexity": "moderate", "target_images_min": 150, "target_images_max": 250}
+            "complexity": "moderate", "target_images_min": 10, "target_images_max": 10}
             for i, name in enumerate(["Class A", "Class B"])],
         "issues": issues, "recommendations": [{"architecture": "MobileNetV3-Large",
             "reason": "A smaller model is a practical option for constrained inference."}]}
@@ -46,7 +46,7 @@ def test_scenario_contract_with_mocked_provider(case, names, feasibility, kind):
         assert body["generationConfig"]["responseJsonSchema"]["type"] == "object"
         instruction = body["systemInstruction"]["parts"][0]["text"]
         assert instruction.startswith("Analyze a proposed")
-        assert "simple=100..150, moderate=150..250, visually_similar=250..500" in instruction
+        assert "target_images_min and target_images_max to exactly 10 for every class" in instruction
         assert "class_index 0 through N-1" in instruction
         assert names[0] in body["contents"][0]["parts"][0]["text"]
         return httpx.Response(200, json={"candidates": [{"finishReason": "STOP",
@@ -55,6 +55,24 @@ def test_scenario_contract_with_mocked_provider(case, names, feasibility, kind):
                                          config=GeminiConfig("test-key", "gemini-test"), transport=httpx.MockTransport(handler)))
     assert output.feasibility == feasibility
     assert len(seen) == 1
+    assert all(item.target_images_min == item.target_images_max == 10 for item in output.classes)
+
+
+def test_adaptive_provider_targets_are_normalized_to_bounded_initial_run():
+    legacy = result_for("Cat/Dog", "green")
+    for item in legacy["classes"]:
+        item["complexity"] = "moderate"
+        item["target_images_min"] = 150
+        item["target_images_max"] = 250
+    response = httpx.Response(200, json={"candidates": [{"finishReason": "STOP",
+        "content": {"parts": [{"text": json.dumps(legacy)}]}}]})
+    output = asyncio.run(analyze_project(
+        "Test", [{"name": name, "description": "Visible traits described in detail"}
+                 for name in ["Cat", "Dog"]],
+        config=GeminiConfig("test-key", "gemini-test"),
+        transport=httpx.MockTransport(lambda _: response),
+    ))
+    assert all(item.target_images_min == item.target_images_max == 10 for item in output.classes)
 
 
 def test_provider_schema_is_inlined_and_keeps_server_validation():
@@ -191,10 +209,8 @@ def test_generated_feasibility_and_text_must_be_coherent():
 
 def test_class_target_policy_is_strictly_enforced():
     invalid = result_for("Cat/Dog", "green")
-    invalid["classes"][0]["complexity"] = "simple"
-    invalid["classes"][0]["target_images_min"] = 150
-    invalid["classes"][0]["target_images_max"] = 250
-    with pytest.raises(ValueError, match="Image targets do not match"):
+    invalid["classes"][0]["target_images_max"] = 11
+    with pytest.raises(ValueError):
         AnalysisResult.model_validate(invalid)
 
 
@@ -213,5 +229,5 @@ def test_invalid_provider_analysis_logs_only_safe_validation_locations(caplog):
     assert error.value.reason == "invalid_output"
     message = " ".join(record.getMessage() for record in caplog.records)
     assert "category=invalid_output" in message
-    assert "classes.0.target_images_min" in message
+    assert "classes.0" in message
     assert "test-key" not in message and "generativelanguage" not in message

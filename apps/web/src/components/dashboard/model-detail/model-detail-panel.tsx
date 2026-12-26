@@ -1,20 +1,243 @@
 "use client";
 
 import { useMemo, useState } from "react";
-import { Line, LineChart, ResponsiveContainer, Tooltip, XAxis, YAxis, CartesianGrid, Legend } from "recharts";
+import { ArrowLeft, ArrowRight, Sparkles } from "lucide-react";
+import { useQuery } from "@tanstack/react-query";
 import type { ModelDetailData } from "./types";
 import { PlaygroundPanel } from "@/components/dashboard/playground/playground-panel";
 import ExportPanel from "@/components/dashboard/exports/export-panel";
+import { dashboardRequest } from "@/lib/dashboard/client-api";
+import { ARCHITECTURES } from "@/lib/wizard/validation";
+import { ModelCharts } from "./model-charts";
 
-const tabs = ["Overview", "Training", "Confusion", "Class metrics", "Dataset", "Technical", "Playground"] as const;
+const tabs = ["Overview", "Training", "Confusion", "Class metrics", "Dataset", "Technical"] as const;
 type Tab = typeof tabs[number];
 const fmt = (value: number | null, digits = 3) => value === null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
-const metric = (label: string, value: string) => <div className="app-panel"><span className="panel-label">{label}</span><strong>{value}</strong></div>;
+type MetricTone = "brand" | "indigo";
+const metric = (label: string, value: string, tone: MetricTone) => <article className={`model-overview-card model-overview-card--${tone}`} key={label}>
+  <span className="model-overview-card-label">{label}</span><strong>{value}</strong>
+</article>;
 
-export default function ModelDetailPanel({ data }: { data: ModelDetailData }) {
+function ConfusionPanel({ architecture, accuracy, confusion }: {
+  architecture: string;
+  accuracy: number | null;
+  confusion: ModelDetailData["confusion"];
+}) {
+  if (!confusion) return <section className="model-confusion-card"><h2>Confusion Matrix</h2><p className="app-muted">No confusion matrix was recorded for {architecture}.</p></section>;
+
+  const labels = confusion.labels;
+  const matrix = confusion.raw;
+  const total = matrix.reduce((sum, row) => sum + row.reduce((rowSum, value) => rowSum + (Number.isFinite(value) ? value : 0), 0), 0);
+  const correct = matrix.reduce((sum, row, index) => sum + (Number.isFinite(row[index]) ? row[index] : 0), 0);
+  const errors = Math.max(0, total - correct);
+  const measuredAccuracy = accuracy !== null && Number.isFinite(accuracy) ? accuracy : total > 0 ? correct / total : null;
+  const percentAt = (row: number, column: number) => {
+    const normalized = confusion.normalized[row]?.[column];
+    if (typeof normalized === "number" && Number.isFinite(normalized)) return normalized;
+    const rowTotal = matrix[row]?.reduce((sum, value) => sum + (Number.isFinite(value) ? value : 0), 0) ?? 0;
+    return rowTotal ? (matrix[row]?.[column] ?? 0) / rowTotal : 0;
+  };
+
+  return <section className="model-confusion-card" aria-labelledby="confusion-matrix-heading">
+    <header className="model-confusion-heading">
+      <div><h2 id="confusion-matrix-heading">Confusion Matrix</h2><p>{architecture} · Model evaluation</p></div>
+      {total > 0 && errors === 0 ? <span className="model-confusion-perfect">Perfect score</span> : null}
+    </header>
+    <div className="model-confusion-summary">
+      <article><span>Accuracy</span><strong>{measuredAccuracy === null ? "—" : `${(measuredAccuracy * 100).toFixed(0)}%`}</strong></article>
+      <article><span>Correct</span><strong>{total ? `${correct}/${total}` : "—"}</strong></article>
+      <article><span>Errors</span><strong>{total ? String(errors) : "—"}</strong></article>
+    </div>
+    <p className="model-confusion-predicted-label">Predicted class</p>
+    <div className="model-confusion-layout">
+      <span className="model-confusion-actual-label">Actual class</span>
+      <div className="model-confusion-table-wrap">
+        <table className="model-confusion-table" aria-label={`${architecture} confusion matrix`}>
+          <thead><tr><th scope="col">Actual / predicted</th>{labels.map((label) => <th scope="col" key={label}>{label}</th>)}</tr></thead>
+          <tbody>{labels.map((label, row) => <tr key={label}>
+            <th scope="row">{label}</th>
+            {labels.map((predicted, column) => <td key={predicted}>
+              <div className={`model-confusion-cell${row === column ? " model-confusion-cell--correct" : ""}`}>
+                <strong>{matrix[row]?.[column] ?? 0}</strong>
+                <span>{(percentAt(row, column) * 100).toFixed(0)}%</span>
+              </div>
+            </td>)}
+          </tr>)}</tbody>
+        </table>
+      </div>
+    </div>
+    <div className="model-confusion-legend"><span><i className="model-confusion-legend-correct" />Correct prediction</span><span><i className="model-confusion-legend-error" />Misclassification</span></div>
+    <footer className="model-confusion-note">
+      <strong>{errors === 0 && total > 0 ? "All samples classified correctly" : `${errors} samples misclassified`}</strong>
+      <p>{total ? `${labels.length} classes evaluated across ${total} test samples.` : "No test samples were recorded."}</p>
+    </footer>
+  </section>;
+}
+
+function ClassMetricsPanel({ architecture, model, classes }: {
+  architecture: string;
+  model: ModelDetailData["model"];
+  classes: ModelDetailData["classes"];
+}) {
+  const summary = [
+    { label: "Precision", value: model.macro_precision },
+    { label: "Recall", value: model.macro_recall },
+    { label: "F1 Score", value: model.macro_f1 },
+  ];
+  const shownPercent = (value: number | null) => value === null || !Number.isFinite(value) ? "—" : `${(value * 100).toFixed(0)}%`;
+  const barValue = (value: number | null) => value === null || !Number.isFinite(value) ? 0 : Math.max(0, Math.min(100, value * 100));
+
+  if (!classes.length) return <section className="model-class-metrics" aria-labelledby="class-metrics-heading">
+    <header className="model-class-metrics-heading"><span className="model-class-metrics-icon" aria-hidden="true">▦</span><div><h2 id="class-metrics-heading">Class Metrics</h2><p>{architecture} · Performance on the held-out test split</p></div></header>
+    <p className="app-muted">No class metrics were recorded for this architecture.</p>
+  </section>;
+
+  return <section className="model-class-metrics" aria-labelledby="class-metrics-heading">
+    <header className="model-class-metrics-heading"><span className="model-class-metrics-icon" aria-hidden="true">▦</span><div><h2 id="class-metrics-heading">Class Metrics</h2><p>{architecture} · Performance on the held-out test split</p></div></header>
+    <div className="model-class-summary" aria-label="Macro average metrics">{summary.map((item) => <article key={item.label}>
+      <span>{item.label}</span><strong>{shownPercent(item.value)}</strong>
+      <div className="model-class-summary-track" role="progressbar" aria-label={`${item.label} macro average`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={barValue(item.value)}><i style={{ width: `${barValue(item.value)}%` }} /></div>
+    </article>)}</div>
+    <div className="model-class-list">{classes.map((item) => <article className="model-class-card" key={item.label}>
+      <header><span className="model-class-mark" aria-hidden="true">{item.label.trim().charAt(0).toUpperCase() || "•"}</span><div className="model-class-identity"><strong>{item.label}</strong><small>Support: {item.support} {item.support === 1 ? "sample" : "samples"}</small></div>
+        <div className="model-class-f1"><strong>{fmt(item.f1)}</strong><small>F1 score</small></div></header>
+      {[{ label: "Precision", value: item.precision }, { label: "Recall", value: item.recall }, { label: "F1 Score", value: item.f1 }].map((entry) => <div className="model-class-metric-row" key={entry.label}>
+        <span>{entry.label}</span><div className="model-class-metric-track" role="progressbar" aria-label={`${item.label} ${entry.label}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={barValue(entry.value)}><i style={{ width: `${barValue(entry.value)}%` }} /></div><strong>{fmt(entry.value)}</strong>
+      </div>)}
+    </article>)}</div>
+  </section>;
+}
+
+function DatasetPanel({ architecture, dataset }: {
+  architecture: string;
+  dataset: ModelDetailData["dataset"];
+}) {
+  const classCounts = Object.entries(dataset.counts).filter(([, value]) => typeof value === "number" && Number.isFinite(value) && value >= 0);
+  const totalSamples = classCounts.reduce((sum, [, value]) => sum + (value ?? 0), 0);
+  const splitItems = [
+    { key: "train", label: "Training", color: "training" },
+    { key: "test", label: "Testing", color: "testing" },
+    { key: "validation", label: "Validation", color: "validation" },
+  ].map((item) => ({ ...item, value: dataset.splits[item.key] ?? 0 }));
+  const splitTotal = splitItems.reduce((sum, item) => sum + (Number.isFinite(item.value) ? Math.max(0, item.value) : 0), 0);
+  const percent = (value: number, total: number) => total > 0 ? Math.max(0, value / total * 100) : 0;
+  const balanced = classCounts.length > 1 && new Set(classCounts.map(([, value]) => value)).size === 1;
+
+  return <section className="model-dataset-card" aria-labelledby="dataset-summary-heading">
+    <header className="model-dataset-heading"><span className="model-dataset-icon" aria-hidden="true">▤</span><div><h2 id="dataset-summary-heading">Dataset Summary</h2><p>{architecture} · Dataset overview</p></div></header>
+    {dataset.expired ? <p className="model-dataset-expired" role="status">Raw dataset content expired; retained aggregate statistics remain available.</p> : null}
+    <div className="model-dataset-totals">
+      <article><span>Total samples</span><strong>{totalSamples || "—"}</strong></article>
+      <article><span>Total classes</span><strong>{classCounts.length.toString().padStart(2, "0")}</strong></article>
+    </div>
+    <section className="model-dataset-distribution" aria-labelledby="dataset-distribution-heading">
+      <header><h3 id="dataset-distribution-heading">Class distribution</h3>{balanced ? <span>Balanced dataset</span> : null}</header>
+      {classCounts.length ? <div className="model-dataset-class-grid">{classCounts.map(([label, count], index) => {
+        const amount = count ?? 0;
+        return <article key={label}>
+          <header><span className={`model-dataset-class-mark model-dataset-class-mark--${index % 4}`} aria-hidden="true">{label.trim().charAt(0).toUpperCase() || "•"}</span><strong>{label}</strong></header>
+          <div className="model-dataset-class-count"><strong>{amount}</strong><span>samples</span><small>{percent(amount, totalSamples).toFixed(0)}%</small></div>
+          <div className="model-dataset-class-track" role="progressbar" aria-label={`${label} share of dataset`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent(amount, totalSamples)}><i style={{ width: `${percent(amount, totalSamples)}%` }} /></div>
+        </article>;
+      })}</div> : <p className="app-muted">No class counts were recorded for this dataset.</p>}
+    </section>
+    <section className="model-dataset-splits" aria-labelledby="dataset-splits-heading">
+      <h3 id="dataset-splits-heading">Dataset splits</h3>
+      {splitTotal > 0 ? <>
+        <div className="model-dataset-split-bar" role="img" aria-label={splitItems.map((item) => `${item.label}: ${item.value} samples, ${percent(item.value, splitTotal).toFixed(0)} percent`).join("; ")}>{splitItems.map((item) => item.value > 0 ? <span key={item.key} className={`model-dataset-split-segment model-dataset-split-segment--${item.color}`} style={{ width: `${percent(item.value, splitTotal)}%` }}>{percent(item.value, splitTotal).toFixed(0)}%</span> : null)}</div>
+        <div className="model-dataset-split-legend">{splitItems.map((item) => <article key={item.key}><span className={`model-dataset-split-dot model-dataset-split-dot--${item.color}`} /><span>{item.label}</span><strong>{item.value}</strong><small>samples</small></article>)}</div>
+      </> : <p className="app-muted">No split counts were recorded for this dataset.</p>}
+    </section>
+    <section className="model-dataset-information" aria-labelledby="dataset-information-heading">
+      <h3 id="dataset-information-heading">Dataset information</h3>
+      <dl><div><dt><span aria-hidden="true">▧</span> Image dimensions</dt><dd>{dataset.dimensions || "Not specified"}</dd></div><div><dt><span aria-hidden="true">◉</span> Data source</dt><dd>{dataset.source || "Not specified"}</dd></div><div><dt><span aria-hidden="true">▤</span> License</dt><dd>{dataset.license || "Not specified"}</dd></div></dl>
+    </section>
+  </section>;
+}
+
+function TechnicalPanel({ architecture, technical }: {
+  architecture: string;
+  technical: ModelDetailData["technical"];
+}) {
+  const inputSize = technical.preprocess.input_size;
+  const resolution = Array.isArray(inputSize) && inputSize.length >= 2 && inputSize.slice(0, 2).every((value) => typeof value === "number" && Number.isFinite(value))
+    ? `${inputSize[0]} × ${inputSize[1]}` : "Not specified";
+  const readText = (value: unknown) => typeof value === "string" || typeof value === "number" ? String(value) : "Not specified";
+  const readNumberList = (value: unknown) => Array.isArray(value) && value.length >= 3 && value.slice(0, 3).every((item) => typeof item === "number" && Number.isFinite(item))
+    ? value.slice(0, 3) as number[] : null;
+  const mean = readNumberList(technical.preprocess.normalization_mean);
+  const deviation = readNumberList(technical.preprocess.normalization_std);
+  const weightsEnum = readText(technical.preprocess.weights_enum);
+  const weightVersion = readText(technical.preprocess.weight_version);
+  const configValue = (key: string) => readText(technical.config[key]);
+  const retentionDate = technical.retention && Number.isFinite(Date.parse(technical.retention))
+    ? new Date(technical.retention).toLocaleString(undefined, { dateStyle: "long", timeStyle: "short", timeZone: "UTC" })
+    : "Not specified";
+  const rawMetadata = { preprocess: technical.preprocess, class_map: technical.class_map, config: technical.config, hardware: technical.hardware, versions: technical.versions };
+
+  return <section className="model-technical-card" aria-labelledby="technical-details-heading">
+    <header className="model-technical-heading"><span className="model-technical-icon" aria-hidden="true">⌘</span><div><h2 id="technical-details-heading">Technical Details</h2><p>Model architecture &amp; configuration</p></div></header>
+    <section className="model-technical-identity"><header><span className="model-technical-model-mark" aria-hidden="true">◉</span><div><strong>{architecture}</strong><small>{technical.framework ?? "Framework not specified"}</small></div></header>
+      <div className="model-technical-highlights"><article><span>Input resolution</span><strong>{resolution}</strong><small>Pixels</small></article><article><span>Weight license</span><strong>{readText(technical.preprocess.weight_license)}</strong><small>{readText(technical.preprocess.weight_license) === "Not specified" ? "License not specified" : `${readText(technical.preprocess.weight_license)} license`}</small></article></div>
+    </section>
+    <section className="model-technical-section" aria-labelledby="training-configuration-heading"><h3 id="training-configuration-heading">Training configuration</h3>
+      <dl className="model-technical-rows"><div><dt>Framework</dt><dd>{technical.framework ?? "Not specified"}</dd></div><div><dt>Training weights</dt><dd>{technical.weights ?? (weightsEnum === "Not specified" ? "Not specified" : weightsEnum)}</dd></div><div><dt>Transfer learning</dt><dd>{technical.transfer_learning ?? (weightsEnum === "Not specified" ? "Not specified" : "Pretrained weights with fine-tuning")}</dd></div><div><dt>Random seed</dt><dd>{technical.seed ?? "Not specified"}</dd></div><div><dt>Batch size</dt><dd>{configValue("batch_size")}</dd></div><div><dt>Maximum epochs</dt><dd>{configValue("max_epochs")}</dd></div></dl>
+    </section>
+    <section className="model-technical-section" aria-labelledby="preprocessing-configuration-heading"><h3 id="preprocessing-configuration-heading">Preprocessing configuration</h3>
+      <div className="model-technical-preprocess-meta"><div><span>Weights enum</span><strong>{weightsEnum}</strong></div><div><span>Weight version</span><strong>{weightVersion}</strong></div></div>
+      <div className="model-technical-normalization"><span>Normalization · mean (RGB)</span><div>{mean ? mean.map((value, index) => <article key={index}><span>{["Red", "Green", "Blue"][index]}</span><strong>{value.toFixed(3)}</strong></article>) : <p>Not specified</p>}</div></div>
+      <div className="model-technical-normalization"><span>Normalization · standard deviation (RGB)</span><div>{deviation ? deviation.map((value, index) => <article key={index}><span>{["Red", "Green", "Blue"][index]}</span><strong>{value.toFixed(3)}</strong></article>) : <p>Not specified</p>}</div></div>
+    </section>
+    <section className="model-technical-section" aria-labelledby="model-artifact-heading"><h3 id="model-artifact-heading">Model artifact</h3>
+      <article className="model-technical-artifact"><header><span className="model-technical-artifact-icon" aria-hidden="true">⬡</span><div><strong>Model artifact</strong><small>Trained model package</small></div><span className={`model-technical-status${technical.artifact_available ? " is-available" : ""}`}>{technical.artifact_available ? "Available" : "Unavailable"}</span></header><div><span>Retention date</span><strong>{retentionDate} UTC</strong></div></article>
+    </section>
+    <details className="model-technical-raw"><summary><span><strong>Raw configuration</strong><small>JSON · Preprocessing metadata</small></span><span aria-hidden="true">⌄</span></summary><pre className="app-code">{JSON.stringify(rawMetadata, null, 2)}</pre></details>
+  </section>;
+}
+
+function TrainingSummaryPanel({ architecture, history, bestEpoch }: {
+  architecture: string;
+  history: ModelDetailData["history"];
+  bestEpoch: number | null;
+}) {
+  const epochs = history.map((row) => row.epoch).filter((epoch) => Number.isFinite(epoch));
+  const finalEpoch = epochs.length ? Math.max(...epochs) : null;
+  const bestEpochPresent = bestEpoch !== null && epochs.includes(bestEpoch);
+  const bestAtFinal = bestEpochPresent && finalEpoch === bestEpoch;
+  return <section className="model-training-summary" aria-labelledby="model-training-summary-heading">
+    <header className="model-training-heading"><span className="model-training-icon" aria-hidden="true">▣</span><div><h2 id="model-training-summary-heading">Training Summary</h2><p>{architecture} · Epoch overview</p></div></header>
+    <div className="model-training-stats"><article><span aria-hidden="true">▱</span><small>Epochs recorded</small><strong>{epochs.length || "—"}</strong><p>Total recorded epochs</p></article><article><span aria-hidden="true">♜</span><small>Best epoch</small><strong>{bestEpoch ?? "—"}</strong><p>Best recorded performance</p></article></div>
+    {epochs.length ? <section className="model-training-timeline" aria-labelledby="model-training-timeline-heading"><header><h3 id="model-training-timeline-heading">Training timeline</h3><span>{epochs.length} {epochs.length === 1 ? "epoch" : "epochs"}</span></header>
+      <ol aria-label={`${architecture} recorded training epochs`}>{history.filter((row) => Number.isFinite(row.epoch)).map((row, index) => {
+        const isBest = bestEpoch !== null && row.epoch === bestEpoch;
+        return <li className={isBest ? "is-best" : ""} key={`${row.epoch}-${index}`} aria-label={`Epoch ${row.epoch}${isBest ? ", best epoch" : ", recorded epoch"}`}><span aria-hidden="true">{isBest ? "♜" : "✓"}</span><small>{row.epoch}</small></li>;
+      })}</ol>
+      <div className="model-training-legend"><span><i />Recorded epoch</span><span><i />Best epoch</span></div>
+    </section> : <p className="model-training-empty">No training history was recorded for this architecture.</p>}
+    <footer className="model-training-note"><strong>{bestAtFinal ? "Best performance at the final recorded epoch" : bestEpochPresent ? `Best recorded performance at epoch ${bestEpoch}` : "Best epoch is not available"}</strong><p>{bestEpochPresent ? `Epoch ${bestEpoch} is marked as the best recorded result.` : "No best epoch was recorded for this training run."}</p></footer>
+  </section>;
+}
+
+export default function ModelDetailPanel({ data, architectureId = data.model.architecture }: { data: ModelDetailData; architectureId?: string }) {
   const [tab, setTab] = useState<Tab>("Overview");
-  const strongest = useMemo(() => [...data.classes].filter((item) => item.f1 !== null).sort((a, b) => (b.f1 ?? -1) - (a.f1 ?? -1))[0], [data.classes]);
-  const weakest = useMemo(() => [...data.classes].filter((item) => item.f1 !== null).sort((a, b) => (a.f1 ?? 2) - (b.f1 ?? 2))[0], [data.classes]);
+  const [playgroundOpen, setPlaygroundOpen] = useState(false);
+  const [selectedArchitecture, setSelectedArchitecture] = useState(data.model.architecture);
+  const selectedArchitectureId = ARCHITECTURES.find((item) => item.api === selectedArchitecture)?.id ?? architectureId;
+  const selectedModelQuery = useQuery({
+    queryKey: ["model-detail", data.project.id, selectedArchitecture, data.run.id],
+    enabled: selectedArchitecture !== data.model.architecture,
+    queryFn: ({ signal }) => dashboardRequest<ModelDetailData>(
+      `projects/${encodeURIComponent(data.project.id)}/models/${encodeURIComponent(selectedArchitectureId)}/${encodeURIComponent(data.run.id)}`,
+      { signal },
+    ),
+    retry: 1,
+  });
+  const viewData = selectedArchitecture === data.model.architecture ? data : selectedModelQuery.data;
+  const modelHistory = useMemo(() => {
+    if (!viewData) return [];
+    const matched = viewData.history.filter((row) => row.architecture === viewData.model.architecture);
+    return matched.length || viewData.history.some((row) => row.architecture) ? matched : viewData.history;
+  }, [viewData]);
   const tabId = (item: Tab) => `model-tab-${item.toLowerCase().replaceAll(/[^a-z0-9]+/g, "-")}`;
   const panelId = (item: Tab) => `${tabId(item)}-panel`;
   function moveTab(event: React.KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -26,15 +249,48 @@ export default function ModelDetailPanel({ data }: { data: ModelDetailData }) {
     document.getElementById(tabId(tabs[next]))?.focus();
   }
   const panel = (item: Tab, content: React.ReactNode) => tab === item ? <div id={panelId(item)} role="tabpanel" tabIndex={0} aria-labelledby={tabId(item)}>{content}</div> : null;
+  const detailContent = !viewData
+    ? selectedModelQuery.isError
+      ? <div className="app-state" role="alert">Details for {selectedArchitecture} are unavailable. <button type="button" onClick={() => void selectedModelQuery.refetch()}>Retry</button></div>
+      : <div className="app-state" role="status">Loading {selectedArchitecture} model details…</div>
+    : <>
+      {panel("Overview", <div className="model-overview-grid">
+        {metric("Test accuracy", fmt(viewData.model.accuracy), "brand")}
+        {metric("Macro precision", fmt(viewData.model.macro_precision), "indigo")}
+        {metric("Macro recall", fmt(viewData.model.macro_recall), "brand")}
+        {metric("Macro F1", fmt(viewData.model.macro_f1), "indigo")}
+        {metric("Weighted precision", fmt(viewData.model.weighted_precision), "brand")}
+        {metric("Weighted recall", fmt(viewData.model.weighted_recall), "indigo")}
+        {metric("Weighted F1", fmt(viewData.model.weighted_f1), "brand")}
+        {metric("Overall score", fmt(viewData.model.score), "indigo")}
+        {metric("Correct", viewData.model.correct === null ? "—" : String(viewData.model.correct), "brand")}
+        {metric("Incorrect", viewData.model.incorrect === null ? "—" : String(viewData.model.incorrect), "indigo")}
+        {metric("Latency", viewData.model.latency_ms === null ? "—" : `${fmt(viewData.model.latency_ms, 2)} ms`, "brand")}
+        {metric("End-to-end latency", viewData.model.end_to_end_latency_ms === null ? "—" : `${fmt(viewData.model.end_to_end_latency_ms, 2)} ms`, "indigo")}
+        {metric("Training duration", viewData.model.duration_seconds === null ? "—" : `${fmt(viewData.model.duration_seconds, 2)} s`, "brand")}
+        {metric("Artifact", viewData.model.artifact_size_bytes === null ? "—" : `${(viewData.model.artifact_size_bytes / 1048576).toFixed(1)} MB`, "indigo")}
+        {metric("Parameters", viewData.model.total_params === null ? "—" : viewData.model.total_params.toLocaleString(), "brand")}
+      </div>)}
+      {panel("Training", <TrainingSummaryPanel architecture={viewData.model.architecture} history={modelHistory} bestEpoch={viewData.model.best_epoch} />)}
+      {panel("Confusion", <ConfusionPanel architecture={viewData.model.architecture} accuracy={viewData.model.accuracy} confusion={viewData.confusion} />)}
+      {panel("Class metrics", <ClassMetricsPanel architecture={viewData.model.architecture} model={viewData.model} classes={viewData.classes} />)}
+      {panel("Dataset", <DatasetPanel architecture={viewData.model.architecture} dataset={viewData.dataset} />)}
+      {panel("Technical", <TechnicalPanel architecture={viewData.model.architecture} technical={viewData.technical} />)}
+    </>;
   return <section className="app-stack" aria-labelledby="model-detail-heading">
-    <div className="app-page-head"><div><span className="eyebrow">Model dashboard</span><h1 id="model-detail-heading">{data.model.architecture}</h1><p className="app-muted">Run {data.run.id} · {data.run.status} · dataset {data.run.dataset_id}</p></div></div>
+    <div className="app-page-head"><div><span className="eyebrow">Model dashboard</span><h1 id="model-detail-heading">{data.project.name}</h1><p className="app-muted">Architecture: {selectedArchitecture}{data.run.recommended_architecture === selectedArchitecture ? <span className="model-recommended-badge">Recommended</span> : null}</p></div><ExportPanel artifactAvailable={viewData?.technical.artifact_available ?? false} projectId={data.project.id} architecture={selectedArchitecture} runId={data.run.id} classMapping={viewData?.technical.class_map ?? {}} /></div>
+    <ModelCharts architecture={data.model.architecture} activeArchitecture={selectedArchitecture} onArchitectureChange={setSelectedArchitecture} architectures={data.run.selected_architectures ?? []} recommendedArchitecture={data.run.recommended_architecture ?? null} runId={data.run.id} history={data.history} />
+    {!playgroundOpen ? <button type="button" className="model-playground-cta" disabled={!viewData?.technical.artifact_available} onClick={() => setPlaygroundOpen(true)}>
+      <span className="model-playground-cta-icon"><Sparkles size={22} aria-hidden="true" /></span>
+      <span className="model-playground-cta-copy"><strong>Try your model in Playground</strong><small>{viewData?.technical.artifact_available ? "Upload an image and see this trained model’s prediction." : "Playground is available after a verified model artifact is ready."}</small></span>
+      <span className="model-playground-cta-action">{viewData?.technical.artifact_available ? "Open Playground" : "Unavailable"}<ArrowRight size={18} aria-hidden="true" /></span>
+    </button> : <div className="model-playground-view">
+      <button type="button" className="app-button" onClick={() => setPlaygroundOpen(false)}><ArrowLeft size={16} aria-hidden="true" /> Back to model details</button>
+      {viewData ? <PlaygroundPanel projectId={data.project.id} models={viewData.technical.artifact_available ? [{ id: `${selectedArchitectureId}:${data.run.id}`, name: viewData.model.architecture, architecture: selectedArchitectureId, runId: data.run.id }] : []} defaultModelId={`${selectedArchitectureId}:${data.run.id}`} /> : <div className="app-state" role={selectedModelQuery.isError ? "alert" : "status"}>{selectedModelQuery.isError ? "Model details are unavailable." : `Loading ${selectedArchitecture} model details…`}</div>}
+    </div>}
+    {!playgroundOpen ? <>
     <div className="app-tabs" role="tablist" aria-label="Model detail sections">{tabs.map((item, index) => <button id={tabId(item)} key={item} type="button" role="tab" aria-selected={tab === item} aria-controls={panelId(item)} tabIndex={tab === item ? 0 : -1} onClick={() => setTab(item)} onKeyDown={(event) => moveTab(event, index)}>{item}</button>)}</div>
-    {panel("Overview", <div className="app-stack"><div className="app-grid app-grid-four">{metric("Test accuracy", fmt(data.model.accuracy))}{metric("Macro precision", fmt(data.model.macro_precision))}{metric("Macro recall", fmt(data.model.macro_recall))}{metric("Macro F1", fmt(data.model.macro_f1))}{metric("Weighted precision", fmt(data.model.weighted_precision))}{metric("Weighted recall", fmt(data.model.weighted_recall))}{metric("Weighted F1", fmt(data.model.weighted_f1))}{metric("Overall score", fmt(data.model.score))}{metric("Correct", data.model.correct === null ? "—" : String(data.model.correct))}{metric("Incorrect", data.model.incorrect === null ? "—" : String(data.model.incorrect))}{metric("Latency", data.model.latency_ms === null ? "—" : `${fmt(data.model.latency_ms, 2)} ms`)}{metric("End-to-end latency", data.model.end_to_end_latency_ms === null ? "—" : `${fmt(data.model.end_to_end_latency_ms, 2)} ms`)}{metric("Training duration", data.model.duration_seconds === null ? "—" : `${fmt(data.model.duration_seconds, 2)} s`)}{metric("Artifact", data.model.artifact_size_bytes === null ? "—" : `${(data.model.artifact_size_bytes / 1048576).toFixed(1)} MB`)}{metric("Parameters", data.model.total_params === null ? "—" : data.model.total_params.toLocaleString())}</div><div className="app-panel"><h2>Recommendation</h2><p>{data.run.recommendation ?? "No recommendation was recorded."}</p></div><ExportPanel artifactAvailable={data.technical.artifact_available} retention={data.technical.retention} projectId={data.project.id} architecture={data.model.architecture} runId={data.run.id} /></div>)}
-    {panel("Training", <div className="app-stack"><div className="app-panel" style={{ height: 320 }}><h2>Training history</h2>{data.history.length ? <ResponsiveContainer width="100%" height="90%"><LineChart data={data.history}><CartesianGrid strokeDasharray="3 3" /><XAxis dataKey="epoch" /><YAxis domain={[0, 1]} /><Tooltip /><Legend /><Line dataKey="train_accuracy" name="Train accuracy" stroke="#6366f1" /><Line dataKey="val_accuracy" name="Val accuracy" stroke="#22c55e" /><Line dataKey="train_loss" name="Train loss" stroke="#ef4444" /><Line dataKey="val_loss" name="Val loss" stroke="#f97316" /><Line dataKey="val_f1" name="Val F1" stroke="#f59e0b" /></LineChart></ResponsiveContainer> : <p className="app-muted">No training history was recorded.</p>}</div><div className="app-panel"><h2>Checkpoint</h2><p>Best epoch: {data.model.best_epoch ?? "—"} · Early stopping is shown only when recorded.</p></div></div>)}
-    {panel("Confusion", <div className="app-panel"><h2>Confusion matrix</h2>{data.confusion ? <div className="app-table-wrap"><table><caption>Rows are actual classes and columns are predicted classes.</caption><thead><tr><th scope="col">Actual / predicted</th>{data.confusion.labels.map((label) => <th scope="col" key={label}>{label}</th>)}</tr></thead><tbody>{data.confusion.labels.map((label, row) => <tr key={label}><th scope="row">{label}</th>{data.confusion!.labels.map((_, col) => <td key={col}>{data.confusion!.raw[row]?.[col] ?? 0} ({fmt((data.confusion!.normalized[row]?.[col] ?? 0) * 100, 1)}%)</td>)}</tr>)}</tbody></table></div> : <p className="app-muted">Confusion data is not available.</p>}</div>)}
-    {panel("Class metrics", <div className="app-panel"><h2>Class metrics</h2>{data.classes.length ? <div className="app-table-wrap"><table><caption>Measured metrics on the held-out test split.</caption><thead><tr><th scope="col">Class</th><th scope="col">Support</th><th scope="col">Precision</th><th scope="col">Recall</th><th scope="col">F1</th></tr></thead><tbody>{data.classes.map((item) => <tr key={item.label}><th scope="row">{item.label}</th><td>{item.support}</td><td>{fmt(item.precision)}</td><td>{fmt(item.recall)}</td><td>{fmt(item.f1)}</td></tr>)}</tbody></table><p className="app-muted">Strongest measured F1: {strongest?.label ?? "—"}; weakest: {weakest?.label ?? "—"}.</p></div> : <p className="app-muted">No class metrics were recorded.</p>}</div>)}
-    {panel("Dataset", <div className="app-panel"><h2>Dataset summary</h2>{data.dataset.expired ? <p role="status">Raw dataset content expired; retained aggregate statistics remain available.</p> : null}<dl>{Object.entries(data.dataset.counts).map(([key, value]) => <div key={key}><dt>{key}</dt><dd>{value ?? "—"}</dd></div>)}<div><dt>Splits</dt><dd>{Object.entries(data.dataset.splits).map(([key, value]) => `${key}: ${value ?? "—"}`).join(" · ") || "—"}</dd></div><div><dt>Dimensions</dt><dd>{data.dataset.dimensions ?? "—"}</dd></div><div><dt>Source / license</dt><dd>{data.dataset.source ?? "—"} / {data.dataset.license ?? "—"}</dd></div></dl></div>)}
-    {panel("Technical", <div className="app-panel"><h2>Technical details</h2><dl><div><dt>Framework</dt><dd>{data.technical.framework ?? "—"}</dd></div><div><dt>Weights</dt><dd>{data.technical.weights ?? "—"}</dd></div><div><dt>Transfer learning</dt><dd>{data.technical.transfer_learning ?? "—"}</dd></div><div><dt>Seed</dt><dd>{data.technical.seed ?? "—"}</dd></div><div><dt>Artifact</dt><dd>{data.technical.artifact_available ? "Available" : "Unavailable"}</dd></div><div><dt>Retention</dt><dd>{data.technical.retention ?? "—"}</dd></div></dl><pre className="app-code">{JSON.stringify({ preprocess: data.technical.preprocess, class_map: data.technical.class_map, config: data.technical.config, hardware: data.technical.hardware, versions: data.technical.versions }, null, 2)}</pre></div>)}
-    {panel("Playground", <PlaygroundPanel projectId={data.project.id} models={data.technical.artifact_available ? [{ id: `${data.model.architecture}:${data.run.id}`, name: data.model.architecture, architecture: data.model.architecture, runId: data.run.id }] : []} defaultModelId={`${data.model.architecture}:${data.run.id}`} />)}
+    {detailContent}
+    </> : null}
   </section>;
 }

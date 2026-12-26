@@ -29,6 +29,16 @@ def start_processing(
 ) -> ProcessingJobResponse:
     if celery_app is None:
         raise HTTPException(status_code=503, detail="Processing worker is not configured")
+    # A broker can accept a task while no worker is consuming it. Check for a
+    # live consumer before writing the durable job so the UI cannot redirect a
+    # user to a job that will remain queued indefinitely.
+    try:
+        worker_replies = celery_app.control.inspect(timeout=1.0).ping()
+    except Exception as exc:
+        logger.warning("processing worker health check failed error_type=%s", type(exc).__name__)
+        worker_replies = None
+    if not worker_replies:
+        raise HTTPException(status_code=503, detail="No processing worker is available. Try again when the worker is running.")
     job = create_or_get_job(settings, identity.user_id, project_id, idempotency_key)
     existing = job.pop("_existing", False)
     if not existing or (job["status"] == "queued" and job.get("error_code") == "dispatch_unavailable"):

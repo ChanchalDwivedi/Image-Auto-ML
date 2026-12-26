@@ -10,7 +10,10 @@ depends_on = None
 
 
 def upgrade() -> None:
-    op.execute("CREATE POLICY projects_api_write_tombstone ON public.projects FOR UPDATE TO image_automl_api_write USING (owner_id = NULLIF(current_setting('app.verified_user_id', true), '')::uuid AND deleted_at IS NULL) WITH CHECK (owner_id = NULLIF(current_setting('app.verified_user_id', true), '')::uuid AND deleted_at IS NOT NULL)")
+    # Revision 20261221_0029 already creates this exact owner-scoped policy.
+    # Keeping the duplicate CREATE here makes a fresh upgrade fail with
+    # DuplicateObject before later revisions can be applied.
+    pass
 
 
 def downgrade() -> None:

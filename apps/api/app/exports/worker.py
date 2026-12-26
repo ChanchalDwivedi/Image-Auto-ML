@@ -83,6 +83,8 @@ def run_export_job(database_url: str, project_id: UUID, export_id: UUID) -> None
         requested = str(export["format"])
         if requested in {"pytorch", "onnx"} and requested not in source_map:
             raise ValueError(f"verified {requested} artifact is unavailable")
+        if requested == "zip" and not {"pytorch", "onnx"}.issubset(source_map):
+            raise ValueError("complete PyTorch and ONNX model artifacts are unavailable")
         package_dir = private_child(root, f"tmp/exports/{project_id}/{export_id}")
         if package_dir.exists():
             shutil.rmtree(package_dir)
@@ -99,10 +101,11 @@ def run_export_job(database_url: str, project_id: UUID, export_id: UUID) -> None
             raise ValueError("no verified model artifact is available")
         write_package_manifest(
             package_dir,
-            metadata={"architecture": str(export["architecture"]), "run_id": str(export["run_id"]), "export_id": str(export_id)},
+            metadata={"architecture": str(export["architecture"]), "run_id": str(export["run_id"]),
+                      "export_id": str(export_id), "model_files": ["model.pth", "model.onnx"] if requested == "zip" else ["model.pth" if requested == "pytorch" else "model.onnx"]},
             class_mapping={str(k): int(v) for k, v in benchmark["class_map"].items()},
             preprocessing=benchmark["preprocess"],
-            licenses=[],
+            licenses=[str(benchmark["preprocess"]["weight_license"])] if benchmark["preprocess"].get("weight_license") else [],
         )
         relative = Path(f"artifacts/{project_id}/exports/{export_id}.zip")
         zip_path = private_child(root, str(relative))

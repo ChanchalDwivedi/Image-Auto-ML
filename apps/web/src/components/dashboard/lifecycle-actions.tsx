@@ -68,8 +68,8 @@ export default function LifecycleActions({ id, name, status, revision = 1 }: Pro
       await refreshProjectQueries();
       setMessage("Saved.");
       router.refresh();
-    } catch (value) {
-      setError(value instanceof Error ? value.message : "The request could not be completed.");
+    } catch {
+      setError("We couldn’t update your project right now. Please try again.");
     } finally { setBusy(false); }
   }
 
@@ -84,8 +84,8 @@ export default function LifecycleActions({ id, name, status, revision = 1 }: Pro
       setRenaming(false);
       setMessage("Project name saved.");
       router.refresh();
-    } catch (value) {
-      setError(value instanceof Error ? value.message : "The project name could not be saved. Try again.");
+    } catch {
+      setError("The project name couldn’t be saved. Please try again.");
     }
   }
 
@@ -98,7 +98,7 @@ export default function LifecycleActions({ id, name, status, revision = 1 }: Pro
       <button ref={restoreFocusRef} type="button" className="app-button app-button-danger" onClick={() => { setValue(""); setConfirming(true); }} disabled={busy}>Delete project</button>
     </div>
     {renaming ? <form className="app-inline-form" onSubmit={rename}><label htmlFor="project-rename">Project name</label><input id="project-rename" value={value} maxLength={200} onChange={(event) => setValue(event.target.value)} autoFocus /><button type="submit" className="app-button app-button-primary" disabled={busy}>Save name</button><button type="button" className="app-button" onClick={() => { setValue(name); setRenaming(false); }} disabled={busy}>Cancel</button></form> : null}
-    {confirming ? <div className="app-dialog-backdrop" role="presentation"><div ref={dialogRef} className="app-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-project-title" aria-describedby="delete-project-description"><h3 id="delete-project-title">Delete project?</h3><p id="delete-project-description">This removes the project and its retained results when deletion is configured. Type the project name to confirm.</p><label htmlFor="delete-project-confirm">Type the project name to confirm</label><input id="delete-project-confirm" value={value} onChange={(event) => setValue(event.target.value)} placeholder={name} autoComplete="off" /><div className="app-actions"><button type="button" className="app-button" onClick={closeDialog} disabled={busy}>Keep project</button><button type="button" className="app-button app-button-danger" disabled={busy || value.trim() !== name} onClick={async () => { setBusy(true); setError(null); try { await deleteProject(id, revision, name); await refreshProjectQueries(); router.push("/dashboard/projects"); } catch (value) { setError(value instanceof Error ? value.message : "The project could not be deleted. Try again."); } finally { setBusy(false); } }}>Delete permanently</button></div></div></div> : null}
+    {confirming ? <div className="app-dialog-backdrop" role="presentation"><div ref={dialogRef} className="app-dialog" role="alertdialog" aria-modal="true" aria-labelledby="delete-project-title" aria-describedby="delete-project-description"><h3 id="delete-project-title">Delete project?</h3><p id="delete-project-description">This removes the project and its retained results when deletion is configured. Type the project name to confirm.</p><label htmlFor="delete-project-confirm">Type the project name to confirm</label><input id="delete-project-confirm" value={value} onChange={(event) => setValue(event.target.value)} placeholder={name} autoComplete="off" /><div className="app-actions"><button type="button" className="app-button" onClick={closeDialog} disabled={busy}>Keep project</button><button type="button" className="app-button app-button-danger" disabled={busy || value.trim() !== name} onClick={async () => { setBusy(true); setError(null); try { await deleteProject(id, revision, name); await refreshProjectQueries(); router.push("/dashboard/projects"); } catch { setError("The project couldn’t be deleted. Please try again."); } finally { setBusy(false); } }}>Delete permanently</button></div></div></div> : null}
     {message ? <p role="status" className="app-success">{message}</p> : null}{error ? <p role="alert" className="app-error">{error}</p> : null}
     {(status === "completed" || status === "partially_completed") ? <p className="app-muted">Results are retained according to the configured retention policy. Expiry and deletion notices appear when the service reports them.</p> : null}
   </section>;

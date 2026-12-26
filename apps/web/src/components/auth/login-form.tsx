@@ -32,11 +32,6 @@ export function LoginForm({ next }: { next: string }) {
         method: "POST", headers: { "Content-Type": "application/json" },
         credentials: "same-origin", body: JSON.stringify(values), cache: "no-store",
       });
-      if (response.status === 403) {
-        try { sessionStorage.setItem("image-automl-pending-email", values.email); } catch { /* Optional display only. */ }
-        window.location.assign("/verify-email");
-        return;
-      }
       if (!response.ok) { setError(true); return; }
       window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Login success", priority: 4, durationMs: 3200 } }));
       // Force a fresh server request after the SSR auth cookies are written.
@@ -58,7 +53,7 @@ export function LoginForm({ next }: { next: string }) {
       </div>
       <PasswordInput id="login-password" label="Password" autoComplete="current-password" {...register("password")} error={errors.password?.message} />
       <p className="auth-forgot"><Link href="/forgot-password">Forgot password?</Link></p>
-      {error && <AuthMessage error>Unable to sign in. Check your details or try again.</AuthMessage>}
+      {error && <AuthMessage error>We couldn’t sign you in with those details. Check your email and password, use Google if you registered with Google, or reset your password.</AuthMessage>}
       <button className="auth-submit" type="submit" disabled={!config || isSubmitting || pending}>{isSubmitting || pending ? "Signing in…" : "Log in"}</button>
     </form>
     <div className="auth-divider">or</div>

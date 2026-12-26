@@ -17,6 +17,7 @@ from typing import Iterable, Sequence
 from app.ml.checkpoint import file_sha256
 from app.ml.registry import build_model, get_architecture
 from app.ml.training import load_manifest_datasets
+from app.core.pipeline_settings import BENCHMARK_THREADS, BENCHMARK_TIMING_COUNT, BENCHMARK_WARMUP_COUNT
 
 
 @dataclass(frozen=True)
@@ -134,8 +135,9 @@ def evaluate_predictions(
     )
 
 
-def _benchmark_model(model: object, sample: object, *, threads: int = 4,
-                     warmup_count: int = 2, timing_count: int = 5) -> Benchmark:
+def _benchmark_model(model: object, sample: object, *, threads: int = BENCHMARK_THREADS,
+                     warmup_count: int = BENCHMARK_WARMUP_COUNT,
+                     timing_count: int = BENCHMARK_TIMING_COUNT) -> Benchmark:
     import torch
 
     torch.set_num_threads(min(threads, torch.get_num_threads()))
@@ -154,8 +156,8 @@ def _benchmark_model(model: object, sample: object, *, threads: int = 4,
 
 def evaluate_artifact(*, manifest_path: str | Path, root: str | Path,
                       artifact_path: str | Path, metadata_path: str | Path,
-                      threads: int = 4, warmup_count: int = 2,
-                      timing_count: int = 5) -> EvaluationResult:
+                      threads: int = BENCHMARK_THREADS, warmup_count: int = BENCHMARK_WARMUP_COUNT,
+                      timing_count: int = BENCHMARK_TIMING_COUNT) -> EvaluationResult:
     """Evaluate one immutable artifact against the manifest's untouched test split."""
     import torch
     from torch.utils.data import DataLoader

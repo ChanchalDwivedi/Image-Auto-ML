@@ -7,6 +7,7 @@ export type DraftResponse = {
   status: "draft";
   revision: number;
   input_version: number;
+  wizard_step: 0 | 1 | 2;
   architectures: ArchitectureApiId[];
   classes: Array<WizardClass & { id: string }>;
   analysis: AnalysisEnvelope | null;
@@ -65,11 +66,13 @@ export function updateDraft(
   id: string,
   revision: number,
   changes: Partial<Pick<WizardInputs, "name" | "classes" | "selected_architectures">>,
+  wizardStep?: 0 | 1 | 2,
 ): Promise<DraftResponse> {
   return dashboardRequest<DraftResponse>(projectPath(id), {
     method: "PATCH",
     body: {
       expected_revision: revision,
+      ...(wizardStep === undefined ? {} : { wizard_step: wizardStep }),
       ...changes,
       ...(changes.selected_architectures ? { selected_architectures: toApiArchitectures(changes.selected_architectures) } : {}),
     },
@@ -80,10 +83,11 @@ export function getDraft(id: string): Promise<DraftResponse> {
   return dashboardRequest<DraftResponse>(`${projectPath(id)}/draft`);
 }
 
-export function analyzeDraft(id: string): Promise<AnalysisEnvelope> {
+export function analyzeDraft(id: string, signal?: AbortSignal): Promise<AnalysisEnvelope> {
   return dashboardRequest<AnalysisEnvelope>(`${projectPath(id)}/analyze`, {
     method: "POST",
     body: {},
+    signal,
   });
 }
 
@@ -96,10 +100,11 @@ export function confirmAnalysis(id: string): Promise<AnalysisEnvelope> {
 
 export function wizardError(error: unknown): string {
   if (error instanceof Error) {
+    if (error.name === "AbortError") return "Analysis took longer than expected. Your draft is saved. Wait a moment, then press Continue to try again.";
     const status = "status" in error ? Number(error.status) : NaN;
     if (status === 409) return "This draft changed elsewhere. Reload the project before saving again.";
     if (status === 429) return "Too many requests. Wait a moment and try again.";
-    if (status === 503) return "This service is unavailable right now. Your saved draft is still available.";
+    if (status === 503) return "The server is currently unavailable. Your saved draft is still available. Please try again shortly.";
   }
   return "The request could not be completed. Check your connection and try again.";
 }

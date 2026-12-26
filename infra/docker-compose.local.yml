@@ -55,7 +55,7 @@ services:
       context: ..
       dockerfile: infra/worker.Dockerfile
     environment:
-      DATABASE_URL: ${WORKER_DATABASE_URL:?Set WORKER_DATABASE_URL to the restricted runtime URL}
+      WORKER_DATABASE_URL: ${WORKER_DATABASE_URL:?Set WORKER_DATABASE_URL to the restricted runtime URL}
       VALKEY_URL: ${WORKER_VALKEY_URL:?Set WORKER_VALKEY_URL to the authenticated Valkey URL}
       CLASVIORA_STORAGE_ROOT: /var/lib/clasviora
     depends_on:

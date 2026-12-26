@@ -4,12 +4,25 @@ from datetime import date
 from uuid import UUID
 
 import httpx
+import pytest
 from PIL import Image
 
 from app.data.licenses import AssetManifest, collection_license_decision
 from app.data.providers import OpenverseAdapter, ProviderError, SmithsonianAdapter, WikimediaCommonsAdapter
 from app.data.retrieval import retrieve_image, retrieve_to_private_storage, write_manifest
+from app.data import providers
 from app.data import retrieval
+
+
+@pytest.fixture(autouse=True)
+def reset_provider_cooldowns():
+    # Cooldowns are intentionally shared by the worker process. Mocked provider
+    # tests need a clean process-level state so one 429 test cannot poison peers.
+    providers._HOST_LAST_REQUEST_AT.clear()
+    providers._HOST_COOLDOWN_UNTIL.clear()
+    yield
+    providers._HOST_LAST_REQUEST_AT.clear()
+    providers._HOST_COOLDOWN_UNTIL.clear()
 
 
 def _jpeg() -> bytes:
