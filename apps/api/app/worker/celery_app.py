@@ -19,6 +19,7 @@ from sqlalchemy.engine import make_url
 from sqlalchemy import text
 
 from app.core.storage import ensure_storage_layout
+from app.core.pipeline_settings import TARGET_IMAGES_PER_CLASS
 from app.core.retention import run_database_cleanup
 from app.core.database import worker_connection
 from app.core.config import Settings
@@ -58,6 +59,9 @@ if celery_app:
         task_acks_late=True,
         task_reject_on_worker_lost=True,
         worker_prefetch_multiplier=1,
+        # Avoid concurrent public provider bursts; higher concurrency should be
+        # configured only after the provider has approved the intended traffic.
+        worker_concurrency=1,
         task_time_limit=60 * 60,
         task_soft_time_limit=55 * 60,
         task_publish_retry=True,
@@ -225,7 +229,7 @@ def _write_worker_event(job_id: UUID, project_id: UUID, stage: str, message: str
             "training_completed": ("training", "Training completed", "Your training run finished."),
             "evaluation_completed": ("training", "Evaluation completed", "Your model evaluation finished."),
             "export_ready": ("export", "Export ready", "A requested export is ready."),
-            "failed": ("project", "Project processing failed", "Project processing failed. Review the recorded error."),
+            "failed": ("project", "Project processing needs attention", "We couldn’t finish this run. Please try again."),
             "cancelled": ("project", "Project processing cancelled", "Project processing was cancelled."),
         }.get(stage)
         if notification:
@@ -275,6 +279,30 @@ def _claim_job(connection: Any, job_id: UUID, project_id: UUID) -> str:
         return "rejected"
     if UUID(str(row["project_id"])) != project_id:
         return "rejected"
+
+    if (
+        row["status"] == "processing"
+        and row["stage"] == "cancel_requested"
+        and row["heartbeat_at"] is not None
+    ):
+        stale_cancel = connection.execute(text("""
+            SELECT :heartbeat_at <= now() - interval '10 minutes'
+        """), {"heartbeat_at": row["heartbeat_at"]}).scalar_one()
+        if stale_cancel:
+            connection.execute(text("""
+                UPDATE public.processing_jobs
+                SET status = 'cancelled', stage = 'cancelled',
+                    activity = 'Cancellation completed', finished_at = now(),
+                    heartbeat_at = now(), updated_at = now()
+                WHERE id = :id AND project_id = :project_id
+                  AND status = 'processing' AND stage = 'cancel_requested'
+                  AND heartbeat_at <= now() - interval '10 minutes'
+            """), {"id": job_id, "project_id": project_id})
+            connection.execute(text("""
+                UPDATE public.projects SET status = 'cancelled', updated_at = now()
+                WHERE id = :project_id AND status = 'processing'
+            """), {"project_id": project_id})
+            return "cancelled"
 
     if row["status"] == "queued" and row["stage"] == "cancel_requested":
         if row["project_status"] != "queued":
@@ -485,10 +513,8 @@ def run_processing_job(job_id: UUID, project_id: UUID) -> None:
         if fixture:
             config = PipelineConfig(project_id=project_id, job_id=job_id, classes=classes)
         else:
-            # Production collection uses the validated Gemini target range. A
-            # common target is chosen for the run so every architecture sees
-            # one balanced dataset; it is never silently reduced to a smoke
-            # target when the provider returns too few accepted images.
+            # Keep existing confirmed analyses compatible while capping their
+            # older targets to the current bounded smoke-run target.
             with worker_connection(database_url, project_id, job_id) as connection:
                 analysis = connection.execute(text("""
                     SELECT result FROM public.project_analyses
@@ -503,13 +529,15 @@ def run_processing_job(job_id: UUID, project_id: UUID) -> None:
                     continue
             if len(class_targets) != len(classes):
                 raise ValueError("adaptive_collection_target_unavailable")
-            target = min(class_targets)
+            # This is a fixed small smoke run. Old confirmed analysis rows may
+            # still store larger targets from before the bounded-run policy.
+            target = TARGET_IMAGES_PER_CLASS
             config = PipelineConfig(
                 project_id=project_id, job_id=job_id, classes=classes,
                 target_per_class=target,
-                max_download_attempts=max(MAX_REDIRECTED_DOWNLOADS, target * len(classes) * 4),
-                max_discovery_requests=max(MAX_DISCOVERY_REQUESTS, len(classes) * 24 * 2),
-                max_collection_rounds=24,
+                max_download_attempts=max(MAX_REDIRECTED_DOWNLOADS, target * len(classes) * 2),
+                max_discovery_requests=max(MAX_DISCOVERY_REQUESTS, len(classes) * 2 * 2),
+                max_collection_rounds=2,
                 enforce_target=True,
             )
         if snapshot.get("dataset_recollection_required"):
@@ -563,9 +591,22 @@ def run_processing_job(job_id: UUID, project_id: UUID) -> None:
             connection.execute(text("UPDATE public.projects SET status = 'cancelled', updated_at = now() WHERE id = :id"), {"id": project_id})
     except Exception as exc:
         safe = str(exc).replace("\n", " ")[:500]
-        _write_worker_event(job_id, project_id, "failed", "Dataset preparation failed", {"reason": safe}, status="failed", metrics={"failure": safe})
+        insufficient_images = safe.startswith("dataset_shortfall:")
+        error_code = "insufficient_images" if insufficient_images else "dataset_preparation_failed"
+        logger.error("worker processing failed job_id=%s error_type=%s failure_code=%s",
+                     job_id, type(exc).__name__, error_code)
+        customer_message = (
+            "We couldn’t find enough suitable images for every class. Try again later or update your class descriptions."
+            if insufficient_images else
+            "We couldn’t prepare your project right now. Please try again shortly."
+        )
+        _write_worker_event(
+            job_id, project_id, "failed", "Dataset preparation failed",
+            {"failure_code": error_code, "error_type": type(exc).__name__},
+            status="failed", metrics={"failure_code": error_code, "error_type": type(exc).__name__},
+        )
         with worker_connection(database_url, project_id, job_id) as connection:
-            connection.execute(text("UPDATE public.processing_jobs SET error_code = 'dataset_preparation_failed', error_message = :message, finished_at = now(), updated_at = now() WHERE id = :id"), {"message": safe, "id": job_id})
+            connection.execute(text("UPDATE public.processing_jobs SET error_code = :code, error_message = :message, finished_at = now(), updated_at = now() WHERE id = :id"), {"code": error_code, "message": customer_message, "id": job_id})
             connection.execute(text("UPDATE public.projects SET status = 'failed', updated_at = now() WHERE id = :id"), {"id": project_id})
 
 

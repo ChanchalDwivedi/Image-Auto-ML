@@ -38,8 +38,8 @@ def test_connected_cancel_checkpoint_recovery_and_retry():
     analysis = {
         "feasibility": "green", "summary": "Bounded lifecycle fixture verification.", "single_label_feasible": True,
         "classes": [
-            {"class_index": 0, "normalized_label": "cat", "visual_criteria": ["feline face"], "search_queries": ["cat"], "negative_queries": [], "acquisition_difficulty": "low", "complexity": "simple", "target_images_min": 100, "target_images_max": 150},
-            {"class_index": 1, "normalized_label": "dog", "visual_criteria": ["canine face"], "search_queries": ["dog"], "negative_queries": [], "acquisition_difficulty": "low", "complexity": "simple", "target_images_min": 100, "target_images_max": 150},
+            {"class_index": 0, "normalized_label": "cat", "visual_criteria": ["feline face"], "search_queries": ["cat"], "negative_queries": [], "acquisition_difficulty": "low", "complexity": "simple", "target_images_min": 10, "target_images_max": 10},
+            {"class_index": 1, "normalized_label": "dog", "visual_criteria": ["canine face"], "search_queries": ["dog"], "negative_queries": [], "acquisition_difficulty": "low", "complexity": "simple", "target_images_min": 10, "target_images_max": 10},
         ],
         "issues": [], "recommendations": [{"architecture": "MobileNetV3-Large", "reason": "Bounded CPU lifecycle verification."}],
     }

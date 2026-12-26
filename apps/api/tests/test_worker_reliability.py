@@ -114,7 +114,21 @@ def test_publication_failure_persists_dispatch_pending_and_returns_truthful_503(
     import app.api.v1.processing as processing_api
 
     marked = []
-    monkeypatch.setattr(processing_api, "celery_app", object())
+    class Inspect:
+        @staticmethod
+        def ping():
+            return {"worker@local": {"ok": "pong"}}
+
+    class Control:
+        @staticmethod
+        def inspect(timeout):
+            assert timeout == 1.0
+            return Inspect()
+
+    class AvailableWorker:
+        control = Control()
+
+    monkeypatch.setattr(processing_api, "celery_app", AvailableWorker())
     monkeypatch.setattr(processing_api, "create_or_get_job", lambda *_args, **_kwargs: {
         "id": JOB, "project_id": PROJECT, "status": "queued", "stage": "queued",
         "completed_count": None, "total_count": None, "activity": None,

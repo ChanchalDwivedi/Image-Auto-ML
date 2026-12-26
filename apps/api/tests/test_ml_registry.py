@@ -73,6 +73,7 @@ def test_real_training_updates_weights_and_persists_verified_artifact(tmp_path):
     assert result["artifact_sha256"]
     assert result["class_map"] == {"cat": 0, "dog": 1}
     assert result["history"] and any(stage == "training_epoch" for stage, _ in updates)
+    assert all(0 <= row["validation_f1"] <= 1 for row in result["history"])
 
     resumed = train_model_from_manifest(
         manifest_path=manifest, root=root, architecture="MobileNetV3-Large",

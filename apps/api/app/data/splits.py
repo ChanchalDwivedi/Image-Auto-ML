@@ -5,6 +5,13 @@ import hashlib
 import math
 from typing import Iterable, TypedDict
 
+from app.core.pipeline_settings import (
+    DATASET_SPLIT_SEED,
+    TEST_SPLIT_FRACTION,
+    TRAIN_SPLIT_FRACTION,
+    VALIDATION_SPLIT_FRACTION,
+)
+
 
 class Sample(TypedDict):
     sample_id: str
@@ -12,7 +19,7 @@ class Sample(TypedDict):
     class_label: str
 
 
-def group_stratified_split(samples: Iterable[Sample], *, seed: int = 0) -> dict[str, list[Sample]]:
+def group_stratified_split(samples: Iterable[Sample], *, seed: int = DATASET_SPLIT_SEED) -> dict[str, list[Sample]]:
     rows = list(samples)
     if not rows:
         return {"train": [], "validation": [], "test": []}
@@ -32,7 +39,11 @@ def group_stratified_split(samples: Iterable[Sample], *, seed: int = 0) -> dict[
         # remainder rounding gives the requested 70/15/15 targets while still
         # guaranteeing one independent group in every split.
         total = sum(len(members) for _, members in ordered)
-        raw_targets = {"train": total * 0.70, "validation": total * 0.15, "test": total * 0.15}
+        raw_targets = {
+            "train": total * TRAIN_SPLIT_FRACTION,
+            "validation": total * VALIDATION_SPLIT_FRACTION,
+            "test": total * TEST_SPLIT_FRACTION,
+        }
         targets = {name: math.floor(value) for name, value in raw_targets.items()}
         for name in sorted(targets, key=lambda item: (-(raw_targets[item] - targets[item]), item)):
             if sum(targets.values()) < total:

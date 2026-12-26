@@ -39,6 +39,7 @@ class ProjectDetailResponse(ProjectResponse):
     classes: list[ProjectClassResponse]
     revision: int = Field(default=1, ge=1)
     input_version: int = Field(default=1, ge=1)
+    wizard_step: int = Field(default=0, ge=0, le=2)
 
 
 class DraftClassInput(BaseModel):
@@ -93,10 +94,11 @@ class DraftPatch(BaseModel):
     name: str | None = Field(default=None, min_length=3, max_length=80)
     classes: list[DraftClassInput] | None = None
     selected_architectures: list[Architecture] | None = Field(default=None, max_length=5)
+    wizard_step: int | None = Field(default=None, ge=0, le=2)
 
     @model_validator(mode="after")
     def valid_patch(self) -> "DraftPatch":
-        if all(field not in self.model_fields_set for field in ("name", "classes", "selected_architectures")):
+        if all(field not in self.model_fields_set for field in ("name", "classes", "selected_architectures", "wizard_step")):
             raise ValueError("No draft change provided")
         if self.name is not None:
             self.name = DraftInputs.clean_project_name(self.name)

@@ -21,7 +21,7 @@ export default function ProjectsPage() {
   if (status) params.set("status", status);
   const result = useQuery({ queryKey: ["projects", search, status, sort, order, page],
     queryFn: ({ signal }) => dashboardRequest<ProjectList>(`projects?${params}`, { signal }), retry: 1 });
-  return <div><div className="app-page-head"><div><span className="eyebrow">Workspace</span><h1>My Projects</h1><p>Search and review projects in your account.</p></div></div>
+  return <div><div className="app-page-head"><div><h1>My Projects</h1></div></div>
     <form className="app-toolbar" onSubmit={(event) => { event.preventDefault(); setSearch(input.trim()); setPage(1); }}>
       <label>Search projects<input type="search" value={input} maxLength={100} onChange={(event) => setInput(event.target.value)} placeholder="Project name" /></label>
       <button type="submit">Search</button>

@@ -47,7 +47,7 @@ def create_draft(settings: Settings, user_id: UUID, inputs: DraftInputs) -> UUID
 def read_draft(settings: Settings, user_id: UUID, project_id: UUID) -> dict[str, object]:
     with user_connection(settings, user_id) as connection:
         row = connection.execute(text("""
-            SELECT id, name, status, created_at, updated_at, revision, input_version,
+            SELECT id, name, status, created_at, updated_at, revision, input_version, wizard_step,
                    selected_architectures AS architectures
             FROM public.projects WHERE id = :project_id AND owner_id = :user_id
         """), {"project_id": project_id, "user_id": user_id}).mappings().one_or_none()
@@ -69,7 +69,7 @@ def read_draft(settings: Settings, user_id: UUID, project_id: UUID) -> dict[str,
 def update_draft(settings: Settings, user_id: UUID, project_id: UUID, patch: DraftPatch) -> None:
     with user_connection(settings, user_id, write=True) as connection:
         row = connection.execute(text("""
-            SELECT name, status, revision, input_version, selected_architectures
+            SELECT name, status, revision, input_version, wizard_step, selected_architectures
             FROM public.projects WHERE id = :project_id AND owner_id = :user_id FOR UPDATE
         """), {"project_id": project_id, "user_id": user_id}).mappings().one_or_none()
         if row is None:
@@ -83,7 +83,8 @@ def update_draft(settings: Settings, user_id: UUID, project_id: UUID, patch: Dra
         next_classes = [item.model_dump() for item in patch.classes] if patch.classes is not None else current_classes
         inputs_changed = next_name != row["name"] or next_classes != current_classes
         next_architectures = ([] if inputs_changed else (patch.selected_architectures if patch.selected_architectures is not None else row["selected_architectures"]))
-        changed = inputs_changed or list(next_architectures) != list(row["selected_architectures"])
+        next_wizard_step = patch.wizard_step if patch.wizard_step is not None else row["wizard_step"]
+        changed = inputs_changed or list(next_architectures) != list(row["selected_architectures"]) or next_wizard_step != row["wizard_step"]
         if not changed:
             return
         if inputs_changed:
@@ -93,12 +94,13 @@ def update_draft(settings: Settings, user_id: UUID, project_id: UUID, patch: Dra
                 VALUES (:project_id, :position, :name, :description)
             """), [{"project_id": project_id, "position": index, **item} for index, item in enumerate(next_classes)])
         connection.execute(text("""
-            UPDATE public.projects SET name = :name, revision = revision + 1,
+            UPDATE public.projects SET name = :name, revision = revision + 1, wizard_step = :wizard_step,
                 input_version = input_version + :input_increment,
                 selected_architectures = :architectures, updated_at = now()
             WHERE id = :project_id AND owner_id = :user_id
         """), {"name": next_name, "input_increment": 1 if inputs_changed else 0,
-               "architectures": list(next_architectures), "project_id": project_id, "user_id": user_id})
+               "architectures": list(next_architectures), "wizard_step": next_wizard_step,
+               "project_id": project_id, "user_id": user_id})
 
 
 def begin_analysis(settings: Settings, user_id: UUID, project_id: UUID) -> tuple[dict[str, object] | None, dict[str, object]]:

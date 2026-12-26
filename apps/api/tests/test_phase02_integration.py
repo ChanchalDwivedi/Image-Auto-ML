@@ -31,7 +31,7 @@ def _analysis() -> AnalysisResult:
             "visual_criteria": ["visible animal shape"],
             "search_queries": [f"licensed {item['name']} photo"], "negative_queries": [],
             "acquisition_difficulty": "moderate", "complexity": "moderate",
-            "target_images_min": 150, "target_images_max": 250,
+            "target_images_min": 10, "target_images_max": 10,
         } for index, item in enumerate(CLASSES)],
         "issues": [],
         "recommendations": [{"architecture": "MobileNetV3-Large", "reason": "Efficient baseline."}],

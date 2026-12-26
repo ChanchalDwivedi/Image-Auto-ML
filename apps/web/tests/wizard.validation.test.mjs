@@ -27,3 +27,12 @@ test("wizard rejects duplicate class names ignoring case", () => {
   ], selected_architectures: [] });
   assert.equal(errors["classes.1.name"], "Class names must be unique.");
 });
+
+test("wizard rejects visible descriptions shorter than the API's 20-character minimum", () => {
+  const errors = validateClasses({ name: "Pets", classes: [
+    { name: "Cat", description: "A short description" },
+    { name: "Dog", description: "A dog with a longer visible description." },
+  ], selected_architectures: [] });
+  assert.equal(errors["classes.0.description"], "Describe visible traits in at least 20 characters (maximum 500).");
+  assert.equal(errors["classes.1.description"], undefined);
+});

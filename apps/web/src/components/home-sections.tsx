@@ -3,7 +3,7 @@ import { ArrowRight, BrainCircuit, ChartNoAxesCombined, Download, FlaskConical, 
 import { Button } from "@/components/ui/button";
 import { Illustration } from "@/components/illustration";
 import { HeroMedia } from "@/components/hero-media";
-import { architectures, workflow } from "@/lib/site-data";
+import { architectures, faqs, workflow } from "@/lib/site-data";
 
 const demoVideoUrl = process.env.NEXT_PUBLIC_DEMO_VIDEO_URL?.trim() ?? "";
 
@@ -16,25 +16,16 @@ const features: { icon: LucideIcon; title: string; copy: string; illustration: s
   { icon: WandSparkles, title: "Intelligent Assistance", copy: "Get helpful guidance from the AI assistant and enjoy an interactive experience with VIORA, your digital companion.", illustration: "/illustrations/ai-analyzing-project.svg" },
 ];
 
-const faqs = [
-  ["What is CLASVIORA AI?", "CLASVIORA AI is a no-code image classification platform designed to help you turn class descriptions into trained, downloadable models."],
-  ["Do I need coding or machine learning knowledge?", "No. The planned workflow is designed for people who want to build image classifiers without writing machine learning code."],
-  ["Do I need to provide my own dataset?", "The planned workflow collects and prepares eligible images from approved sources. Dataset availability and suitability are not guaranteed."],
-  ["Can I train multiple models?", "Yes. You can select individual architectures, recommended models or all five supported architectures for comparison."],
-  ["How long does model training take?", "Training time depends on the project, dataset and available resources. CLASVIORA AI will show recorded progress when training is connected; it does not promise a fixed duration."],
-  ["Can I download and use trained models?", "The planned product provides verified model packages when an export is available. The current public preview does not create downloadable models."],
-  ["Can I test a model before downloading?", "The planned prediction playground lets you test completed models. The current public preview does not run inference."],
-  ["How is my data protected?", "The product is designed around private project artifacts, ownership checks and retention controls. Final enforcement and provider configuration still require verification before launch."],
-  ["Can I use CLASVIORA AI on mobile devices?", "The responsive web application is designed for mobile browsers, with installable PWA behavior varying by browser and device."],
-  ["Who is VIORA?", "VIORA is CLASVIORA's deterministic digital robot companion. VIORA is separate from the AI support assistant and does not fabricate processing progress."],
-] as const;
-
 export function HomeHero() {
-  return <section id="home" className="hero hero-video-section section-anchor"><div className="container"><HeroMedia text="CLASVIORA" /></div><div className="container hero-video-actions"><div><p className="hero-eyebrow">AI-Powered Image Classification</p><h1>Build Intelligence. Not Code.</h1><p>Turn your ideas into powerful image classification models without writing a single line of machine learning code. Let AI collect, prepare, train, evaluate and compare models — all in one intelligent platform.</p><div className="hero-actions"><Button asChild><Link href="/register">Get Started <ArrowRight size={17} aria-hidden="true" /></Link></Button><Button asChild variant="outline"><Link href="#demo">Watch Demo</Link></Button></div><p className="hero-supporting">No-Code <span aria-hidden="true">•</span> Automated Datasets <span aria-hidden="true">•</span> 5 Model Architectures</p></div></div></section>;
+  return <section id="home" className="hero hero-video-section section-anchor"><div className="container"><HeroMedia text="CLASVIORA" /></div><div className="hero-video-cta"><Button asChild><Link href="/register">Get Started <ArrowRight size={17} aria-hidden="true" /></Link></Button><Button asChild variant="outline"><Link href="#demo">Watch Demo</Link></Button></div></section>;
 }
 
 export function FeaturesSection() {
-  return <section id="features" className="section section-anchor"><div className="container"><div className="section-heading"><div><p className="section-eyebrow">POWERFUL FEATURES</p><h2>Powerful AI. Effortlessly Simple.</h2><p>Everything you need to create, train and use intelligent image classification models — without the complexity.</p></div></div><div className="features-grid">{features.map(({ icon: Icon, title, copy, illustration }) => <article className="feature-card" key={title}><div className="feature-visual"><div className="feature-icon"><Icon size={23} strokeWidth={1.8} aria-hidden="true" /></div><Illustration src={illustration} alt="" width={640} height={480} /></div><h3>{title}</h3><span className="feature-rule" aria-hidden="true" /><p>{copy}</p></article>)}</div></div></section>;
+  return <section id="features" className="section section-anchor"><div className="container"><div className="section-heading"><div><h2>Features</h2></div></div><div className="features-grid">{features.map(({ icon: Icon, title, copy, illustration }) => <article className="feature-card" key={title}>
+    <Illustration className="feature-card-image" src={illustration} alt="" width={640} height={480} />
+    <div className="feature-card-shade" aria-hidden="true" />
+    <div className="feature-card-content"><div className="feature-card-topline"><span className="feature-icon"><Icon size={19} strokeWidth={1.9} aria-hidden="true" /></span></div><h3>{title}</h3><p>{copy}</p></div>
+  </article>)}</div></div></section>;
 }
 
 export function WorkflowSection() {
@@ -43,7 +34,7 @@ export function WorkflowSection() {
 
 export function ArchitecturesSection() {
   const artwork = ["resnet50", "efficientnetv2-s", "mobilenetv3-large", "convnext-tiny", "advanced-visual-understanding"];
-  return <section id="architectures" className="section section-anchor"><div className="container"><div className="section-heading"><div><h2>Our 5 Architecture to train your model</h2></div></div><div className="architecture-grid">{architectures.map((item, index) => <article className="architecture-card" key={item.name}><div className="architecture-visual"><Illustration src={`/illustrations/Architectures/${artwork[index]}.svg`} alt="" width={640} height={480} /></div><div className="architecture-copy"><h3>{item.name === "ViT-B/16" ? "Vision Transformer (ViT-B/16)" : item.name} <span>— {index === 0 ? "Reliable & Versatile" : index === 1 ? "Balanced & Efficient" : index === 2 ? "Fast & Lightweight" : index === 3 ? "Modern & Powerful" : "Advanced Visual Understanding"}</span></h3><p>{item.note}</p><p className="architecture-fit">{item.fit}</p></div></article>)}</div></div></section>;
+  return <section id="architectures" className="section section-anchor"><div className="container"><div className="section-heading"><div><h2>Our 5 Architecture to train your model</h2></div></div><div className="architecture-grid">{architectures.map((item, index) => <article className="architecture-card" key={item.name}><div className="architecture-visual"><Illustration src={`/illustrations/Architectures/${artwork[index]}.svg`} alt="" width={640} height={480} loading="eager" /></div><div className="architecture-copy"><h3>{item.name === "ViT-B/16" ? "Vision Transformer (ViT-B/16)" : item.name} <span>— {index === 0 ? "Reliable & Versatile" : index === 1 ? "Balanced & Efficient" : index === 2 ? "Fast & Lightweight" : index === 3 ? "Modern & Powerful" : "Advanced Visual Understanding"}</span></h3><p>{item.note}</p><p className="architecture-fit">{item.fit}</p></div></article>)}</div></div></section>;
 }
 
 export function FaqSection() {

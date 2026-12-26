@@ -74,6 +74,7 @@ function allowedPath(parts: string[], method: string): string | null {
   if (method === "GET" && path === "v1/admin/overview") return `/api/${path}`;
   if (method === "GET" && ["v1/notifications", "v1/notifications/summary", "v1/notifications/capabilities"].includes(path)) return `/api/${path}`;
   const assistantSessionPath = parts.length === 4 && parts[0] === "v1" && parts[1] === "assistant" && parts[2] === "sessions" && /^[0-9a-fA-F-]{36}$/.test(parts[3]);
+  if (method === "GET" && path === "v1/assistant/sessions") return `/api/${path}`;
   if (method === "GET" && assistantSessionPath) return `/api/${path}`;
   if (method === "DELETE" && assistantSessionPath) return `/api/${path}`;
   if (method === "POST" && path === "v1/assistant/messages") return `/api/${path}`;
@@ -143,11 +144,14 @@ async function forward(request: NextRequest, context: RouteContext): Promise<Nex
           ? { "X-Confirm-Project-Name": request.headers.get("X-Confirm-Project-Name")! }
           : {}),
         "X-Request-Correlation": correlationId },
-      cache: "no-store", signal: AbortSignal.timeout(30000) });
+      cache: "no-store",
+      // Processing streams are intentionally long-lived. A fixed proxy timeout
+      // cuts the SSE body mid-chunk before the worker reaches a terminal state.
+      signal: targetPath.endsWith("/processing/stream") ? request.signal : AbortSignal.timeout(30000) });
     console.info(`dashboard_proxy_response method=${request.method} path=${parts.join("/")} status=${response.status}`);
     if (targetPath.endsWith("/processing/stream")) {
       return new NextResponse(response.body, { status: response.status,
-        headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-store", "Connection": "keep-alive" } });
+        headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform" } });
     }
     const binaryDownload = (parts.length === 8 && parts[5] && parts[6] === "exports" && parts[7] === "download")
       || (parts.length === 6 && parts[3] === "reports" && parts[5] === "download")

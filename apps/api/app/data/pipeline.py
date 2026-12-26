@@ -24,23 +24,24 @@ import httpx
 from PIL import Image
 
 from app.core.storage import ensure_storage_layout, private_child, project_storage_root
+from app.core.pipeline_settings import (
+    DATASET_SPLIT_SEED,
+    MAX_DISCOVERY_REQUESTS,
+    MAX_IMAGE_PIXELS as MAX_PIXELS,
+    MAX_PROVIDER_PAGE_SIZE as MAX_PAGE_SIZE,
+    MAX_REDIRECTED_DOWNLOADS,
+    MIN_CLASS_MARGIN,
+    MIN_IMAGE_HEIGHT as MIN_HEIGHT,
+    MIN_IMAGE_WIDTH as MIN_WIDTH,
+    MIN_TARGET_SIMILARITY,
+    PERCEPTUAL_DUPLICATE_DISTANCE as PHASH_DISTANCE,
+    TARGET_IMAGES_PER_CLASS,
+    MAX_DISCOVERY_ROUNDS as MAX_DISCOVERY_PAGES,
+)
 from app.data.licenses import manifest_from_metadata
 from app.data.providers import OpenverseAdapter, ProviderAsset, ProviderError, WikimediaCommonsAdapter
 from app.data.retrieval import retrieve_to_private_storage
 from app.data.splits import group_stratified_split
-
-
-MAX_REDIRECTED_DOWNLOADS = 40
-# Two classes x two providers x three bounded provider attempts.
-MAX_DISCOVERY_REQUESTS = 16
-MAX_DISCOVERY_PAGES = 2
-MAX_PAGE_SIZE = 20
-MIN_WIDTH = 64
-MIN_HEIGHT = 64
-MAX_PIXELS = 25_000_000
-PHASH_DISTANCE = 4
-MIN_TARGET_SIMILARITY = 0.18
-MIN_CLASS_MARGIN = 0.02
 
 
 @dataclass(frozen=True)
@@ -72,13 +73,13 @@ class PipelineConfig:
     project_id: UUID
     job_id: UUID
     classes: tuple[PipelineClass, ...]
-    target_per_class: int = 10
+    target_per_class: int = TARGET_IMAGES_PER_CLASS
     max_download_attempts: int = MAX_REDIRECTED_DOWNLOADS
     max_discovery_requests: int = MAX_DISCOVERY_REQUESTS
     max_collection_rounds: int = MAX_DISCOVERY_PAGES
     enforce_target: bool = False
     allow_cc_by: bool = False
-    seed: int = 7
+    seed: int = DATASET_SPLIT_SEED
 
 
 UpdateCallback = Callable[[str, str, dict[str, Any]], None]
@@ -201,7 +202,8 @@ async def prepare_dataset(config: PipelineConfig, *, root: Path | None = None,
     raw_client = client or httpx.AsyncClient(
         transport=httpx.AsyncHTTPTransport(local_address="0.0.0.0"),
         timeout=httpx.Timeout(15.0, connect=4.0), follow_redirects=False,
-        headers={"User-Agent": "CLASVIORA-AI/dataset-engine/0.2", "Accept": "application/json, image/*;q=0.8"})
+        headers={"User-Agent": "CLASVIORA-AI-dataset-engine/0.4 (+https://github.com/ChanchalDwivedi/Image-Auto-ML)",
+                 "Accept": "application/json, image/*;q=0.8", "Accept-Encoding": "gzip"})
     client_wrapper = BudgetedClient(raw_client, discovery_budget)
     # Smithsonian remains an inactive, owner-declined adapter. It is not part
     # of the production provider list and can never trigger network work here.
@@ -219,6 +221,7 @@ async def prepare_dataset(config: PipelineConfig, *, root: Path | None = None,
         else:
             model, preprocess, tokenizer = model_bundle
         features = _build_text_features(model, tokenizer, classes)
+        emit("discovering_relevant_images", "Checking whether collection is still active")
         for round_index in range(max(1, config.max_collection_rounds)):
             for target in classes:
                 if len(accepted[target.name]) >= config.target_per_class:
@@ -226,6 +229,7 @@ async def prepare_dataset(config: PipelineConfig, *, root: Path | None = None,
                 for provider_name, adapter in provider_list:
                     if len(accepted[target.name]) >= config.target_per_class:
                         break
+                    emit("discovering_relevant_images", f"Searching {provider_name} for {target.name}")
                     query_variants = _discovery_queries(target)
                     query = query_variants[round_index % len(query_variants)]
                     try:
@@ -246,6 +250,7 @@ async def prepare_dataset(config: PipelineConfig, *, root: Path | None = None,
                     for candidate in candidates:
                         if len(accepted[target.name]) >= config.target_per_class:
                             break
+                        emit("downloading_images", f"Checking cancellation before downloading {target.name}")
                         try:
                             download_budget.consume()
                         except ProviderError as exc:

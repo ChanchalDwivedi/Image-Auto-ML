@@ -18,7 +18,7 @@ _BASE = """
 """
 _DETAIL = """
     SELECT p.id, p.name, p.status, p.created_at, p.updated_at,
-           p.revision, p.input_version, p.selected_architectures AS architectures,
+           p.revision, p.input_version, p.wizard_step, p.selected_architectures AS architectures,
            (SELECT count(*) FROM public.project_classes c WHERE c.project_id = p.id) AS class_count
     FROM public.projects p
 """

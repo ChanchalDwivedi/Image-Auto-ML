@@ -1,8 +1,7 @@
 .viora-dock{position:fixed;z-index:35;left:0;top:0;width:clamp(112px,14vw,174px);height:clamp(145px,21vw,218px);transform:translate3d(var(--viora-x),var(--viora-y,calc(100dvh - 235px)),0);transition:transform 900ms cubic-bezier(.2,.7,.2,1);pointer-events:none;color:#20233a;font-family:var(--font-inter),sans-serif}
 .viora-stage{position:absolute;inset:0 0 18px;filter:drop-shadow(0 10px 14px rgb(54 47 110 / 18%));pointer-events:auto}
 .viora-stage canvas{width:100%!important;height:100%!important;pointer-events:auto!important}
-.viora-dismiss{position:absolute;top:8%;right:20%;z-index:2;width:1.35rem;height:1.35rem;padding:0;border:1px solid rgb(217 214 241 / 90%);border-radius:50%;background:rgb(255 255 255 / 94%);box-shadow:0 3px 12px rgb(42 37 85 / 16%);color:#20233a;font:600 1rem/1 sans-serif;pointer-events:auto;cursor:pointer}
-.viora-dismiss:focus-visible{outline:3px solid #6559d6;outline-offset:3px}
-.viora-dismiss + .viora-dismiss{top:calc(8% + 1.6rem)}
-@media(max-width:640px){.viora-dock{width:94px;height:124px;transform:translate3d(var(--viora-x),var(--viora-y,calc(100dvh - 150px)),0)}.viora-stage{inset:0 0 14px}.viora-dismiss{top:5%;right:12%;width:1.15rem;height:1.15rem;font-size:.85rem}.viora-dismiss + .viora-dismiss{top:calc(5% + 1.35rem)}}
+.viora-close{position:absolute;top:8%;right:20%;z-index:2;display:grid;width:1.45rem;height:1.45rem;place-items:center;padding:0;border:1px solid rgb(217 214 241 / 90%);border-radius:50%;background:rgb(255 255 255 / 94%);box-shadow:0 3px 12px rgb(42 37 85 / 16%);color:#20233a;font:600 1rem/1 sans-serif;pointer-events:auto;cursor:pointer}
+.viora-close:focus-visible{outline:3px solid #6559d6;outline-offset:3px}
+@media(max-width:640px){.viora-dock{width:94px;height:124px;transform:translate3d(var(--viora-x),var(--viora-y,calc(100dvh - 150px)),0)}.viora-stage{inset:0 0 14px}.viora-close{top:5%;right:12%;width:1.25rem;height:1.25rem;font-size:.85rem}}
 @media(prefers-reduced-motion:reduce){.viora-dock,.viora-dock *{scroll-behavior:auto!important;animation:none!important;transition:none!important}}

@@ -10,11 +10,15 @@ from fastapi.responses import FileResponse
 from pydantic import BaseModel
 from sqlalchemy import text
 from app.core.auth import VerifiedIdentity, require_identity
+from app.core.architectures import canonical_architecture
 from app.core.config import Settings, get_settings
 from app.core.database import user_connection
+from app.core.report_data import load_report_data
 from app.ml.checkpoint import file_sha256
 from app.core.storage import private_child
-from app.exports.reports import build_pdf_report
+from app.core.storage import storage_root
+from app.model_dashboard.history import load_verified_validation_f1
+from app.exports.reports import build_comparison_report, build_evaluation_report, build_pdf_report
 from app.exports.charts import export_comparison_chart, export_training_chart
 from app.worker.celery_app import QueueUnavailable, celery_app, enqueue_export
 
@@ -52,11 +56,19 @@ class ReportRequest(BaseModel):
 
 
 CHARTS = {"train_accuracy", "val_accuracy", "train_loss", "val_loss", "val_f1", "comparison"}
-CHART_FORMATS = {"png": "image/png", "svg": "image/svg+xml"}
+CHART_FORMATS = {"png": "image/png", "svg": "image/svg+xml", "pdf": "application/pdf"}
+CHART_HISTORY_FIELDS = {
+    "train_accuracy": "train_accuracy",
+    "val_accuracy": "validation_accuracy",
+    "train_loss": "train_loss",
+    "val_loss": "validation_loss",
+    "val_f1": "validation_f1",
+}
 
 
 @router.get("/projects/{project_id}/models/{architecture}/{run_id}/exports", response_model=list[ExportStatus])
 def exports(project_id: UUID, architecture: str, run_id: UUID, identity: VerifiedIdentity = Depends(require_identity), settings: Settings = Depends(get_settings)) -> list[ExportStatus]:
+    architecture = canonical_architecture(architecture)
     with user_connection(settings, identity.user_id) as connection:
         rows = connection.execute(text("""
             SELECT a.id, a.format, a.status, a.size_bytes, a.checksum_sha256, a.expires_at, a.error_message
@@ -80,73 +92,81 @@ def reports(project_id: UUID, identity: VerifiedIdentity = Depends(require_ident
 
 @router.post("/projects/{project_id}/reports/{kind}", response_model=ReportRequest, status_code=201)
 def request_report(project_id: UUID, kind: Literal["comparison", "dataset", "evaluation"], run_id: UUID = Query(...),
+                   architecture: str | None = Query(default=None, min_length=1, max_length=80),
                    identity: VerifiedIdentity = Depends(require_identity), settings: Settings = Depends(get_settings)) -> ReportRequest:
     root_value = os.getenv("MODEL_STORAGE_ROOT")
     if not root_value:
         raise HTTPException(status_code=503, detail="Export storage is not configured")
+    if kind == "evaluation" and not architecture:
+        raise HTTPException(status_code=422, detail="architecture is required for an individual evaluation report")
+    if kind != "evaluation" and architecture:
+        raise HTTPException(status_code=422, detail="architecture is only used for an individual evaluation report")
+    if architecture:
+        architecture = canonical_architecture(architecture)
     root = Path(root_value).resolve()
+    data = load_report_data(settings, identity.user_id, project_id, run_id)
+    model_rows = list(data.get("models") or [])
+    if kind == "evaluation" and not any(item.get("architecture") == architecture for item in model_rows):
+        raise HTTPException(status_code=404, detail="Evaluation model unavailable")
+    safe_architecture = "-".join(filter(None, "".join(char.lower() if char.isalnum() else " " for char in architecture or "").split()))
+    relative = Path(f"artifacts/{project_id}/reports/{run_id}-{kind}{'-' + safe_architecture if safe_architecture else ''}.pdf")
     with user_connection(settings, identity.user_id, write=True) as connection:
-        run = connection.execute(text("""
-            SELECT r.id, r.status, r.dataset_stats, p.name
-            FROM public.evaluation_runs r JOIN public.projects p ON p.id = r.project_id
-            WHERE r.id=:run_id AND r.project_id=:project_id AND p.owner_id=:user_id
-              AND r.status IN ('completed','partially_completed')
-        """), {"run_id": run_id, "project_id": project_id, "user_id": identity.user_id}).mappings().one_or_none()
-        if run is None:
-            raise HTTPException(status_code=404, detail="Evaluation run unavailable")
         existing = connection.execute(text("""
-            SELECT id, kind, status, size_bytes, checksum_sha256, expires_at
+            SELECT id, kind, status, storage_path, size_bytes, checksum_sha256, expires_at
             FROM public.generated_reports
-            WHERE project_id=:project_id AND run_id=:run_id AND kind=:kind AND status='ready'
+            WHERE project_id=:project_id AND run_id=:run_id AND kind=:kind
+              AND storage_path=:storage_path AND status='ready'
             ORDER BY created_at DESC LIMIT 1
-        """), {"project_id": project_id, "run_id": run_id, "kind": kind}).mappings().one_or_none()
-        if existing is not None:
-            return ReportRequest(**dict(existing))
-        benchmarks = connection.execute(text("""
-            SELECT architecture, accuracy, macro_precision, macro_recall, macro_f1,
-                   weighted_f1, latency_ms_median, duration_seconds, artifact_size_bytes, score
-            FROM public.evaluation_benchmarks WHERE run_id=:run_id ORDER BY architecture
-        """), {"run_id": run_id}).mappings().all()
-    sections: list[dict[str, object]] = []
-    if kind == "comparison":
-        sections.append({"heading": "Measured model comparison", "rows": [
-            {"label": str(row["architecture"]), "value": f"accuracy={row['accuracy']}; macro F1={row['macro_f1']}; score={row['score']}"}
-            for row in benchmarks
-        ]})
-    elif kind == "evaluation":
-        sections.append({"heading": "Evaluation metrics", "rows": [
-            {"label": str(row["architecture"]), "value": f"accuracy={row['accuracy']}; macro precision={row['macro_precision']}; macro recall={row['macro_recall']}; macro F1={row['macro_f1']}; weighted F1={row['weighted_f1']}"}
-            for row in benchmarks
-        ]})
-    else:
-        stats = run["dataset_stats"] or {}
-        sections.append({"heading": "Dataset summary", "rows": [
-            {"label": str(key), "value": value} for key, value in stats.items()
-        ]})
-    if not sections or not any(section.get("rows") for section in sections):
-        raise HTTPException(status_code=409, detail="Report data is unavailable")
+        """), {"project_id": project_id, "run_id": run_id, "kind": kind,
+                "storage_path": str(relative).replace("\\", "/")}).mappings().one_or_none()
+    if existing is not None and existing["expires_at"] is None or (
+        existing is not None and existing["expires_at"] > datetime.now(timezone.utc)
+    ):
+        existing_path = private_child(root, str(existing["storage_path"] or ""))
+        if (existing_path.is_file() and existing_path.stat().st_size == existing["size_bytes"]
+                and file_sha256(existing_path) == str(existing["checksum_sha256"] or "")):
+            return ReportRequest(**{key: value for key, value in dict(existing).items() if key != "storage_path"})
+
     report_id = uuid4()
-    relative = Path(f"artifacts/{project_id}/reports/{run_id}-{kind}.pdf")
     destination = private_child(root, str(relative))
-    build_pdf_report(destination, title=f"{run['name']} — {kind.title()} report", sections=sections)
-    checksum = file_sha256(destination)
-    with user_connection(settings, identity.user_id, write=True) as connection:
-        connection.execute(text("""
-            INSERT INTO public.generated_reports
-              (id, project_id, run_id, kind, status, storage_path, size_bytes, checksum_sha256, version)
-            VALUES (:id, :project_id, :run_id, :kind, 'ready', :path, :size_bytes, :checksum, :version)
-        """), {"id": report_id, "project_id": project_id, "run_id": run_id, "kind": kind,
-                "path": str(relative).replace('\\', '/'), "size_bytes": destination.stat().st_size,
-                "checksum": checksum, "version": f"report-v1-{report_id.hex}"})
+    try:
+        if kind == "evaluation":
+            assert architecture is not None
+            build_evaluation_report(destination, data=data, architecture=architecture)
+            filename = f"model-evaluation-{safe_architecture}.pdf"
+        elif kind == "comparison":
+            build_comparison_report(destination, data=data)
+            filename = "model-comparison.pdf"
+        else:
+            stats = data["run"].get("dataset_stats") or {}
+            rows = [{"label": str(key), "value": value} for key, value in stats.items()]
+            if not rows:
+                raise HTTPException(status_code=409, detail="Report data is unavailable")
+            build_pdf_report(destination, title="Dataset Technical Report", sections=[{"heading": "Dataset summary", "rows": rows}])
+            filename = "dataset-report.pdf"
+        checksum = file_sha256(destination)
+        expires_at = data["run"].get("retention_expires_at")
+        with user_connection(settings, identity.user_id, write=True) as connection:
+            connection.execute(text("""
+                INSERT INTO public.generated_reports
+                  (id, project_id, run_id, kind, status, storage_path, size_bytes, checksum_sha256, expires_at, version)
+                VALUES (:id, :project_id, :run_id, :kind, 'ready', :path, :size_bytes, :checksum, :expires_at, :version)
+            """), {"id": report_id, "project_id": project_id, "run_id": run_id, "kind": kind,
+                    "path": str(relative).replace("\\", "/"), "size_bytes": destination.stat().st_size,
+                    "checksum": checksum, "expires_at": expires_at, "version": f"report-v2-{report_id.hex}"})
+    except Exception:
+        destination.unlink(missing_ok=True)
+        raise
     return ReportRequest(id=report_id, kind=kind, status="ready", size_bytes=destination.stat().st_size,
                          checksum_sha256=checksum, expires_at=None)
 
 
 @router.post("/projects/{project_id}/models/{architecture}/{run_id}/exports", response_model=ExportStatus, status_code=202)
 def request_export(project_id: UUID, architecture: str, run_id: UUID,
-                   format: Literal["pytorch", "onnx", "zip"] = Query(default="zip"),
+                   format: Literal["zip"] = Query(default="zip"),
                    identity: VerifiedIdentity = Depends(require_identity),
                    settings: Settings = Depends(get_settings)) -> ExportStatus:
+    architecture = canonical_architecture(architecture)
     if celery_app is None:
         raise HTTPException(status_code=503, detail="Processing worker is not configured")
     with user_connection(settings, identity.user_id, write=True) as connection:
@@ -193,13 +213,14 @@ def request_export(project_id: UUID, architecture: str, run_id: UUID,
 
 
 def _private_file(settings: Settings, user_id: UUID, project_id: UUID, run_id: UUID,
-                  architecture: str, *, format: str, report_kind: str | None = None) -> tuple[Path, str]:
+                  architecture: str | None, *, format: str, report_kind: str | None = None) -> tuple[Path, str]:
     root_value = os.getenv("MODEL_STORAGE_ROOT")
-    if not root_value:
-        raise HTTPException(status_code=503, detail="Export storage is not configured")
-    root = Path(root_value).resolve()
+    root = Path(root_value).resolve() if root_value else storage_root()
     with user_connection(settings, user_id) as connection:
         if report_kind is None:
+            if architecture is None:
+                raise HTTPException(status_code=404, detail="Requested export is unavailable")
+            architecture = canonical_architecture(architecture)
             row = connection.execute(text("""
                 SELECT a.storage_path, a.size_bytes, a.checksum_sha256, a.status, a.expires_at
                 FROM public.model_artifacts a JOIN public.projects p ON p.id = a.project_id
@@ -210,13 +231,23 @@ def _private_file(settings: Settings, user_id: UUID, project_id: UUID, run_id: U
                     "format": format, "user_id": user_id}).mappings().one_or_none()
             name = f"{architecture}-{format}-model"
         else:
+            if report_kind == "evaluation" and not architecture:
+                raise HTTPException(status_code=422, detail="architecture is required for this report")
+            if report_kind != "evaluation" and architecture:
+                raise HTTPException(status_code=422, detail="architecture is not valid for this report")
+            if architecture:
+                architecture = canonical_architecture(architecture)
+            safe_architecture = "-".join(filter(None, "".join(char.lower() if char.isalnum() else " " for char in architecture or "").split()))
+            expected_path = Path(f"artifacts/{project_id}/reports/{run_id}-{report_kind}{'-' + safe_architecture if safe_architecture else ''}.pdf")
             row = connection.execute(text("""
                 SELECT r.storage_path, r.size_bytes, r.checksum_sha256, r.status, r.expires_at
                 FROM public.generated_reports r JOIN public.projects p ON p.id = r.project_id
                 WHERE r.project_id=:project_id AND r.run_id=:run_id AND r.kind=:kind AND p.owner_id=:user_id
+                  AND r.storage_path=:storage_path
                 ORDER BY r.created_at DESC LIMIT 1
-            """), {"project_id": project_id, "run_id": run_id, "kind": report_kind, "user_id": user_id}).mappings().one_or_none()
-            name = f"{report_kind}-report"
+            """), {"project_id": project_id, "run_id": run_id, "kind": report_kind,
+                    "user_id": user_id, "storage_path": str(expected_path).replace("\\", "/")}).mappings().one_or_none()
+            name = f"model-evaluation-{safe_architecture}" if report_kind == "evaluation" else f"model-{report_kind}"
     if row is None or row["status"] != "ready" or (row["expires_at"] is not None and row["expires_at"] <= datetime.now(timezone.utc)):
         raise HTTPException(status_code=404, detail="Requested export is unavailable")
     relative = Path(str(row["storage_path"] or ""))
@@ -242,26 +273,25 @@ def export_action(project_id: UUID, architecture: str, run_id: UUID, action: Lit
 
 @router.get("/projects/{project_id}/reports/{kind}/{action}")
 def report_action(project_id: UUID, kind: Literal["comparison", "dataset", "evaluation"], action: Literal["status", "download"],
-                  run_id: UUID | None = None, identity: VerifiedIdentity = Depends(require_identity), settings: Settings = Depends(get_settings)):
+                  run_id: UUID | None = None, architecture: str | None = Query(default=None, min_length=1, max_length=80),
+                  identity: VerifiedIdentity = Depends(require_identity), settings: Settings = Depends(get_settings)):
     if run_id is None:
         raise HTTPException(status_code=422, detail="run_id is required")
     if action == "status":
         return reports(project_id, identity, settings)
-    path, name = _private_file(settings, identity.user_id, project_id, run_id, "report", format="pdf", report_kind=kind)
+    path, name = _private_file(settings, identity.user_id, project_id, run_id, architecture, format="pdf", report_kind=kind)
     return FileResponse(path, media_type="application/pdf", filename=f"{name}.pdf")
 
 
 @router.get("/projects/{project_id}/models/{architecture}/{run_id}/charts/{chart}")
 def chart_download(project_id: UUID, architecture: str, run_id: UUID, chart: str,
-                   format: Literal["png", "svg"] = Query(default="svg"),
+                   format: Literal["png", "svg", "pdf"] = Query(default="svg"),
                    identity: VerifiedIdentity = Depends(require_identity), settings: Settings = Depends(get_settings)):
     """Render one owner-scoped chart from persisted evaluation data and return it privately."""
+    architecture = canonical_architecture(architecture)
     if chart not in CHARTS:
         raise HTTPException(status_code=404, detail="Chart is unavailable")
-    root_value = os.getenv("MODEL_STORAGE_ROOT")
-    if not root_value:
-        raise HTTPException(status_code=503, detail="Export storage is not configured")
-    root = Path(root_value).resolve()
+    root = storage_root()
     with user_connection(settings, identity.user_id) as connection:
         owned = connection.execute(text("""
             SELECT r.training_history
@@ -279,8 +309,15 @@ def chart_download(project_id: UUID, architecture: str, run_id: UUID, chart: str
             if not models:
                 raise HTTPException(status_code=409, detail="Chart data is unavailable")
         else:
-            history = owned["training_history"] or []
-            if not isinstance(history, list) or not history:
+            all_history = owned["training_history"] or []
+            if not isinstance(all_history, list):
+                raise HTTPException(status_code=409, detail="Chart data is unavailable")
+            history = load_verified_validation_f1(
+                all_history, root=root, project_id=project_id, run_id=run_id,
+                architecture=architecture,
+            )
+            history = [row for row in history if row.get("architecture") == architecture]
+            if not history:
                 raise HTTPException(status_code=409, detail="Chart data is unavailable")
     relative = Path(f"artifacts/{project_id}/charts/{run_id}-{chart}.{format}")
     destination = private_child(root, str(relative))
@@ -288,7 +325,8 @@ def chart_download(project_id: UUID, architecture: str, run_id: UUID, chart: str
         if chart == "comparison":
             export_comparison_chart(destination, models=models)
         else:
-            export_training_chart(destination, history=history, metric=chart)
+            export_training_chart(destination, history=history, metric=CHART_HISTORY_FIELDS[chart])
     except (KeyError, TypeError, ValueError):
         raise HTTPException(status_code=409, detail="Chart data is unavailable") from None
-    return FileResponse(destination, media_type=CHART_FORMATS[format], filename=f"{chart}.{format}")
+    safe_architecture = "-".join(filter(None, "".join(char.lower() if char.isalnum() else " " for char in architecture).split()))
+    return FileResponse(destination, media_type=CHART_FORMATS[format], filename=f"{safe_architecture}-{chart}.{format}")

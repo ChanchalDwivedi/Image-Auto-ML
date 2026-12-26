@@ -44,7 +44,6 @@ export class VioraController {
   private action?: THREE.AnimationAction;
   private morphMeshes: THREE.Mesh[] = [];
   private clipIndex = -1;
-  private paused = false;
   private head = this.gltf.scene.getObjectByName("Head");
   private headOffset = { x: 0, z: 0 };
 
@@ -71,7 +70,7 @@ export class VioraController {
   }
 
   update(delta: number, face: number, blink: boolean, eyesClosed = false) {
-    if (!this.paused) this.mixer.update(delta);
+    this.mixer.update(delta);
     for (const mesh of this.morphMeshes) {
       const influences = mesh.morphTargetInfluences;
       if (!influences) continue;
@@ -82,9 +81,8 @@ export class VioraController {
     }
   }
 
-  setPaused(paused: boolean, reduced: boolean) {
-    this.paused = paused;
-    this.mixer.timeScale = paused ? 0 : reduced ? 0.55 : 1;
+  setReducedMotion(reduced: boolean) {
+    this.mixer.timeScale = reduced ? 0.55 : 1;
   }
 
   followPointer(x: number, y: number, delta: number) {

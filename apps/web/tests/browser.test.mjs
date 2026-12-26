@@ -10,12 +10,16 @@ test.after(async () => { await browser?.close(); });
 
 test("public routes render current headings and removed routes are unavailable", async () => {
   const page = await browser.newPage();
-  for (const [route, heading] of [["/", "Build Intelligence. Not Code."], ["/contact", "Let's Connect."], ["/docs", "Documentation status"], ["/privacy", "Privacy Policy"], ["/terms", "Terms of Service"], ["/cookies", "Cookie Policy"]]) {
+  for (const [route, heading] of [["/", "CLASVIORA"], ["/contact", "Let's Connect."], ["/privacy", "Privacy Policy"], ["/terms", "Terms of Service"], ["/cookies", "Cookie Policy"]]) {
     const response = await page.goto(`${baseUrl}${route}`);
     assert.equal(response?.status(), 200, route);
-    assert.equal(await page.locator("h1").innerText(), heading, route);
+    if (route === "/") {
+      assert.equal(await page.getByRole("heading", { level: 1, name: heading }).count(), 1, route);
+    } else {
+      assert.equal(await page.locator("h1").innerText(), heading, route);
+    }
   }
-  for (const route of ["/about", "/showcase"]) {
+  for (const route of ["/about", "/showcase", "/docs"]) {
     const response = await page.goto(`${baseUrl}${route}`);
     assert.equal(response?.status(), 404, route);
   }
@@ -29,14 +33,14 @@ test("navigation, theme and video-only sections work without a backend", async (
   await page.waitForURL("**/#features");
   assert.equal(await page.getByRole("navigation", { name: "Primary navigation" }).getByRole("link", { name: "Projects", exact: true }).getAttribute("href"), "/dashboard");
   assert.equal(await page.getByRole("link", { name: "Get Started", exact: true }).first().getAttribute("href"), "/register");
-  const theme = page.getByLabel("Color theme");
-  await theme.selectOption("dark");
+  const theme = page.getByRole("switch", { name: "Dark mode" });
+  await theme.click();
   await page.waitForFunction(() => document.documentElement.dataset.theme === "dark");
   assert.equal(await page.locator("html").getAttribute("data-theme"), "dark");
   await page.reload();
-  await page.waitForFunction(() => document.querySelector('select[aria-label="Color theme"]')?.value === "dark");
-  assert.equal(await page.getByLabel("Color theme").inputValue(), "dark");
-  await page.getByLabel("Color theme").selectOption("light");
+  await page.waitForFunction(() => document.querySelector('[aria-label="Dark mode"]')?.getAttribute("aria-checked") === "true");
+  assert.equal(await page.getByRole("switch", { name: "Dark mode" }).getAttribute("aria-checked"), "true");
+  await page.getByRole("switch", { name: "Dark mode" }).click();
   await page.waitForFunction(() => document.documentElement.dataset.theme === "light");
   assert.equal(await page.locator("html").getAttribute("data-theme"), "light");
   assert.equal(await page.locator("#demo").count(), 1);

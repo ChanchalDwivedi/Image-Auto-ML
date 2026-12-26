@@ -78,8 +78,8 @@ export function validateClasses(value: WizardInputs): FieldErrors {
       if (seen.has(key)) errors[`classes.${index}.name`] = "Class names must be unique.";
       seen.add(key);
     }
-    if (description.length < 12 || description.length > 500) {
-      errors[`classes.${index}.description`] = "Describe visual criteria in 12 to 500 characters.";
+    if (description.length < 20 || description.length > 500) {
+      errors[`classes.${index}.description`] = "Describe visible traits in at least 20 characters (maximum 500).";
     }
   });
   return errors;

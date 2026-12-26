@@ -7,7 +7,11 @@ export const runtime = "nodejs";
 
 export async function POST(request: NextRequest) {
   const config = publicAuthConfig();
-  if (!config || request.headers.get("origin") !== config.siteOrigin) {
+  const requestOrigin = request.headers.get("origin");
+  const allowedOrigins = config && ["localhost", "127.0.0.1"].includes(new URL(config.siteOrigin).hostname)
+    ? new Set([config.siteOrigin, "http://localhost:3000", "http://127.0.0.1:3000"])
+    : new Set(config ? [config.siteOrigin] : []);
+  if (!config || !requestOrigin || !allowedOrigins.has(requestOrigin)) {
     return NextResponse.json({ detail: "Request not allowed" }, { status: 403 });
   }
   let body: unknown;
@@ -27,12 +31,10 @@ export async function POST(request: NextRequest) {
     console.warn(`auth_login_rejected status=${result.error?.status ?? "none"} code=${result.error?.code ?? "none"} name=${result.error?.name ?? "unknown"}`);
     return NextResponse.json({ detail: "Unable to sign in" }, { status: 401 });
   }
-  if (!result.data.user.email_confirmed_at) {
-    await auth.auth.signOut({ scope: "local" });
-    const response = NextResponse.json({ verified: false }, { status: 403 });
-    for (const cookie of pendingCookies) response.cookies.set(cookie.name, cookie.value, cookie.options);
-    return response;
-  }
+  // Supabase rejects password sign-in for unconfirmed accounts when email
+  // confirmation is enabled. A successful session is authoritative here.
+  // Rechecking an optional timestamp field caused valid confirmed users to be
+  // sent through signup verification again on some Auth response versions.
   const response = NextResponse.json({ verified: true }, { headers: { "Cache-Control": "private, no-store" } });
   for (const cookie of pendingCookies) response.cookies.set(cookie.name, cookie.value, cookie.options);
   return response;

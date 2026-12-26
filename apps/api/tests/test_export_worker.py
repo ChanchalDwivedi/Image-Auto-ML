@@ -4,6 +4,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import zipfile
 from uuid import uuid4
 
 import pytest
@@ -73,6 +74,11 @@ def test_background_export_generates_integrity_checked_package(tmp_path: Path, m
         assert row["status"] == "ready"
         assert package.is_file() and package.stat().st_size == row["size_bytes"]
         assert _sha256(package) == row["checksum_sha256"]
+        with zipfile.ZipFile(package) as archive:
+            names = set(archive.namelist())
+            assert {"model.pth", "model.onnx", "class_mapping.json", "preprocessing.json",
+                    "model_metadata.json", "inference.py", "requirements.txt", "LICENSES.txt", "README.md"} <= names
+            assert json.loads(archive.read("class_mapping.json")) == {"Cat": 0, "Dog": 1}
     finally:
         with engine.begin() as connection:
             connection.execute(text("DELETE FROM auth.users WHERE id=:id"), {"id": owner})

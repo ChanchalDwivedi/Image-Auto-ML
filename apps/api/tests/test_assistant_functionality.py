@@ -10,6 +10,7 @@ from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
 from app.api.v1 import assistant as assistant_route
+from app import assistant as assistant_module
 from app.assistant import AnalysisUnavailable
 from app.ai.gemini import GeminiConfig
 from app.core.auth import VerifiedIdentity
@@ -34,7 +35,7 @@ def test_assistant_context_isolation_rate_limit_and_deletion(monkeypatch: pytest
         monkeypatch.setattr(GeminiConfig, "from_environment", classmethod(lambda cls: cls("local-test-key", "gemini-test")))
         async def safe_answer(*args, **kwargs):
             return {"answer": "safe answer", "citations": [], "navigation": "/docs", "source": "gemini"}
-        monkeypatch.setattr(assistant_route, "ask_gemini", safe_answer)
+        monkeypatch.setattr(assistant_module, "ask_gemini", safe_answer)
         with TestClient(app, base_url="http://127.0.0.1:8000") as client:
             response = client.post("/api/v1/assistant/messages", json={"question": "Explain my project", "project_id": str(project)})
             assert response.status_code == 200
@@ -45,15 +46,18 @@ def test_assistant_context_isolation_rate_limit_and_deletion(monkeypatch: pytest
             identity["value"] = VerifiedIdentity(owner, "owner@local.test", 2_000_000_000)
             assert client.delete(f"/api/v1/assistant/sessions/{session_id}").status_code == 204
             assert client.get(f"/api/v1/assistant/sessions/{session_id}").status_code == 404
-            monkeypatch.setattr(assistant_route, "reserve_usage", lambda *args, **kwargs: (_ for _ in ()).throw(HTTPException(status_code=429, detail="Assistant limit reached. Try again later")))
-            assert client.post("/api/v1/assistant/messages", json={"question": "Try again"}).status_code == 429
-            monkeypatch.setattr(assistant_route, "reserve_usage", lambda *args, **kwargs: None)
+            monkeypatch.setattr(assistant_module, "reserve_usage", lambda *args, **kwargs: (_ for _ in ()).throw(HTTPException(status_code=429, detail="Assistant limit reached. Try again later")))
+            quota = client.post("/api/v1/assistant/messages", json={"question": "Try again"})
+            assert quota.status_code == 200
+            assert quota.json()["source"] == "unavailable"
+            assert "busy" in quota.json()["answer"].casefold()
+            monkeypatch.setattr(assistant_module, "reserve_usage", lambda *args, **kwargs: None)
             async def quota_failure(*args, **kwargs):
                 raise AnalysisUnavailable("quota")
-            monkeypatch.setattr(assistant_route, "ask_gemini", quota_failure)
+            monkeypatch.setattr(assistant_module, "ask_gemini", quota_failure)
             fallback = client.post("/api/v1/assistant/messages", json={"question": "What is the quota?"})
             assert fallback.status_code == 200
-            assert fallback.json()["source"] == "faq"
+            assert fallback.json()["source"] == "unavailable"
             assert fallback.json()["unavailable_reason"] == "quota"
     finally:
         app.dependency_overrides.pop(assistant_route.require_identity, None)

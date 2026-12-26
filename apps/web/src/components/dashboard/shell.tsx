@@ -4,13 +4,14 @@ import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { QueryClient, QueryClientProvider, useQuery, useQueryClient } from "@tanstack/react-query";
-import { Bell, BookOpen, ChevronLeft, ChevronRight, CircleHelp, FolderOpen, LayoutDashboard,
+import { BookOpen, ChevronLeft, ChevronRight, CircleHelp, FolderOpen, LayoutDashboard, Moon, Sun,
   LogOut, Menu, Plus, Settings, Shield, UserRound, X } from "lucide-react";
 import { ThemeSelect } from "@/components/theme-select";
 import { browserAuth, clearPrivateBrowserCaches } from "@/lib/auth/browser";
 import { dashboardRequest } from "@/lib/dashboard/client-api";
 import type { Preferences, Profile } from "@/lib/dashboard/types";
 import { NotificationBell } from "@/components/dashboard/notification-bell";
+import { NotificationToasts } from "@/components/dashboard/notification-toasts";
 import { BrandLogo } from "@/components/brand-logo";
 import { persistOfflineQueries, restoreOfflineQueries } from "@/lib/dashboard/offline-cache";
 
@@ -28,10 +29,8 @@ const nav = [
   { href: "/dashboard", label: "Dashboard", icon: LayoutDashboard },
   { href: "/dashboard/projects", label: "My Projects", icon: FolderOpen },
   { href: "/dashboard/projects/new", label: "Create Project", icon: Plus },
-  { href: "/dashboard/notifications", label: "Notifications", icon: Bell },
-  { href: "/docs", label: "Documentation", icon: BookOpen },
+  { href: "/dashboard/user-manual", label: "User Manual", icon: BookOpen },
   { href: "/dashboard/help", label: "Help & Support", icon: CircleHelp },
-  { href: "/dashboard/settings", label: "Settings", icon: Settings },
 ];
 
 function DashboardTheme() {
@@ -54,8 +53,13 @@ function DashboardTheme() {
   }
   if (!preferences.data) return <ThemeSelect />;
   const selectedTheme = preferences.data.theme === "dark" ? "dark" : "light";
-  return <><label className="theme-control"><span className="sr-only">Color theme</span><select aria-label="Color theme" value={selectedTheme} disabled={saving}
-    onChange={(event) => change(event.target.value as "light" | "dark")}><option value="light">Light</option><option value="dark">Dark</option></select></label>
+  const dark = selectedTheme === "dark";
+  return <><button className={`theme-switch${dark ? " is-dark" : ""}`} type="button" role="switch" aria-label="Dark mode"
+    aria-checked={dark} disabled={saving} onClick={() => void change(dark ? "light" : "dark")}>
+    <span className="theme-switch-scenery" aria-hidden="true"><span className="theme-sun" /><span className="theme-moon"><Moon size={23} fill="currentColor" strokeWidth={1.5} /></span>
+      <span className="theme-mountain theme-mountain-back" /><span className="theme-mountain theme-mountain-front" /></span>
+    <span className="theme-switch-thumb" aria-hidden="true">{dark ? <Moon size={25} fill="currentColor" /> : <Sun size={25} fill="currentColor" />}</span>
+    <span className="sr-only">{dark ? "Switch to light mode" : "Switch to dark mode"}</span></button>
     {saveError && <span className="app-top-error" role="alert">Theme could not be saved.</span>}</>;
 }
 
@@ -95,6 +99,9 @@ function DashboardChrome({ userId, email, initialProfile, children }: ShellProps
   const sidebarRef = useRef<HTMLElement>(null);
   const closeRef = useRef<HTMLButtonElement>(null);
   const menuRef = useRef<HTMLButtonElement>(null);
+  const accountMenuRef = useRef<HTMLDivElement>(null);
+  const accountMenuTriggerRef = useRef<HTMLButtonElement>(null);
+  const [accountMenuOpen, setAccountMenuOpen] = useState(false);
   const wasDrawerOpen = useRef(false);
   const [collapsedOverride, setCollapsedOverride] = useState<boolean | null>(null);
   const preferences = useQuery({ queryKey: ["preferences"],
@@ -146,6 +153,18 @@ function DashboardChrome({ userId, email, initialProfile, children }: ShellProps
     return () => document.removeEventListener("keydown", handleKey);
   }, [drawer]);
   useEffect(() => {
+    if (!accountMenuOpen) return;
+    function onPointerDown(event: PointerEvent) {
+      if (event.target instanceof Node && !accountMenuRef.current?.contains(event.target)) setAccountMenuOpen(false);
+    }
+    function onKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") { setAccountMenuOpen(false); accountMenuTriggerRef.current?.focus(); }
+    }
+    document.addEventListener("pointerdown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => { document.removeEventListener("pointerdown", onPointerDown); document.removeEventListener("keydown", onKeyDown); };
+  }, [accountMenuOpen]);
+  useEffect(() => {
     if (preferences.data?.theme) {
       document.documentElement.dataset.theme = preferences.data.theme === "dark" ? "dark" : "light";
       try { localStorage.setItem("image-automl-theme", preferences.data.theme); window.dispatchEvent(new Event("image-automl-theme-change")); } catch { /* Storage can be unavailable. */ }
@@ -173,6 +192,7 @@ function DashboardChrome({ userId, email, initialProfile, children }: ShellProps
   }
   if (identityChanged) return <div className="app-state" role="status">Updating your account session…</div>;
   return <div className={`app-layout${collapsed ? " app-layout-collapsed" : ""}`}>
+    <NotificationToasts />
     {drawer && <button type="button" className="app-drawer-backdrop" aria-label="Close navigation" onClick={() => setDrawer(false)} />}
     <aside ref={sidebarRef} className={`app-sidebar${drawer ? " app-sidebar-open" : ""}`} aria-label="Application sidebar" aria-modal={drawer ? "true" : undefined} role={drawer ? "dialog" : undefined}>
       <div className="app-sidebar-brand"><Link href="/dashboard" onClick={() => setDrawer(false)} aria-label="CLASVIORA AI dashboard"><BrandLogo collapsed={collapsed} /></Link>
@@ -195,9 +215,9 @@ function DashboardChrome({ userId, email, initialProfile, children }: ShellProps
       <header className="app-topbar"><button ref={menuRef} type="button" className="app-menu-button" onClick={() => setDrawer(true)} aria-label="Open navigation" aria-expanded={drawer}><Menu size={21} /></button>
         <nav aria-label="Breadcrumb" className="app-breadcrumb"><Link href="/dashboard">Dashboard</Link>{crumbs.map((crumb, index) => <span key={`${crumb}-${index}`}> / {decodeURIComponent(crumb).replaceAll("-", " ")}</span>)}</nav>
         <div className="app-top-actions"><DashboardTheme />{offline ? <span className="app-muted" role="status">Offline — saved data may be stale</span> : null}<NotificationBell />
-          <details className="app-avatar-menu"><summary aria-label="Account menu" title={email}><span aria-hidden="true">{initials}</span></summary>
-            <div><p>{name}<small>{email}</small></p><Link href="/dashboard/profile"><UserRound size={17} /> Profile</Link><Link href="/dashboard/settings"><Settings size={17} /> Settings</Link><DashboardLogout /></div>
-          </details></div></header>
+          <div className="app-avatar-menu" ref={accountMenuRef}><button ref={accountMenuTriggerRef} className="app-avatar-trigger" type="button" aria-label="Account menu" aria-expanded={accountMenuOpen} aria-controls="account-menu" title={email} onClick={() => setAccountMenuOpen((value) => !value)}><span aria-hidden="true">{initials}</span></button>
+            {accountMenuOpen && <div id="account-menu"><p>{name}<small>{email}</small></p><Link href="/dashboard/profile" onClick={() => setAccountMenuOpen(false)}><UserRound size={17} /> Profile</Link><Link href="/dashboard/settings" onClick={() => setAccountMenuOpen(false)}><Settings size={17} /> Settings</Link><DashboardLogout /></div>}
+          </div></div></header>
       <main id="main-content" className="app-content">{preferenceError && <p className="app-state" role="alert">Sidebar preference could not be saved. Try again.</p>}{children}</main>
     </div>
   </div>;
