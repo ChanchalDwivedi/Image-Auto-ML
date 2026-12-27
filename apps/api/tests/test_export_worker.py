@@ -11,7 +11,28 @@ import pytest
 from sqlalchemy import create_engine, text
 from sqlalchemy.engine import make_url
 
-from app.exports.worker import run_export_job
+from app.exports.worker import _export_staging_directory, _select_source_artifacts, run_export_job
+
+
+def test_export_staging_directory_is_removed_after_failure(tmp_path: Path):
+    project_id, export_id = uuid4(), uuid4()
+    with pytest.raises(RuntimeError, match="archive failure"):
+        with _export_staging_directory(tmp_path, project_id, export_id) as package_dir:
+            (package_dir / "model.pth").write_bytes(b"temporary weights")
+            raise RuntimeError("archive failure")
+    assert not package_dir.exists()
+
+
+def test_export_sources_skip_previous_zip_rows_and_keep_latest_real_model():
+    selected = _select_source_artifacts([
+        {"format": "pytorch", "storage_path": "artifacts/project/exports/previous.zip"},
+        {"format": "onnx", "storage_path": "artifacts/project/exports/previous.zip"},
+        {"format": "pytorch", "storage_path": "artifacts/project/new-model.pth"},
+        {"format": "pytorch", "storage_path": "artifacts/project/old-model.pth"},
+        {"format": "onnx", "storage_path": "artifacts/project/model.onnx"},
+    ])
+    assert selected["pytorch"]["storage_path"] == "artifacts/project/new-model.pth"
+    assert selected["onnx"]["storage_path"] == "artifacts/project/model.onnx"
 
 
 def _sha256(path: Path) -> str:

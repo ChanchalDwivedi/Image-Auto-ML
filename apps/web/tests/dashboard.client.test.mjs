@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { dashboardRequest, DashboardApiError, deleteProject, displayStatus, renameProject } from "../src/lib/dashboard/client-api.ts";
+import { modelExportProxyPath } from "../src/lib/dashboard/export-proxy-path.ts";
 
 test("dashboard requests use only same-origin proxy with private response caching disabled", async () => {
   const previous = globalThis.fetch;
@@ -44,4 +45,16 @@ test("project lifecycle helpers use the dedicated rename and deletion contracts"
     assert.equal(seen[1].options.headers["X-Confirm-Project-Name"], "Renamed");
     assert.deepEqual(JSON.parse(seen[1].options.body), {});
   } finally { globalThis.fetch = previous; }
+});
+
+test("model export proxy allows architecture names, polling, and ZIP downloads", () => {
+  const projectId = "11111111-1111-4111-8111-111111111111";
+  const runId = "22222222-2222-4222-8222-222222222222";
+  const base = ["v1", "projects", projectId, "models", "MobileNetV3-Large", runId, "exports"];
+  assert.equal(modelExportProxyPath(base, "POST"), `/api/${base.join("/")}`);
+  assert.equal(modelExportProxyPath(base, "GET"), `/api/${base.join("/")}`);
+  assert.equal(modelExportProxyPath([...base, "download"], "GET"), `/api/${[...base, "download"].join("/")}`);
+  assert.equal(modelExportProxyPath([...base, "status"], "GET"), `/api/${[...base, "status"].join("/")}`);
+  assert.equal(modelExportProxyPath([...base, "download"], "POST"), null);
+  assert.equal(modelExportProxyPath([...base.slice(0, 5), "not-a-run-id", "exports"], "GET"), null);
 });

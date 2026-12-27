@@ -6,6 +6,7 @@ import re
 import sys
 from pathlib import Path
 from urllib.parse import urlsplit
+from uuid import UUID
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
@@ -17,6 +18,7 @@ class Settings(BaseModel):
     supabase_publishable_key: str | None = None
     supabase_service_role_key: str | None = None
     database_url: str | None = None
+    admin_owner_user_id: UUID | None = None
     jwt_audience: str = Field(default="authenticated", min_length=1)
     allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1", "testserver")
     vapid_public_key: str | None = None
@@ -91,7 +93,10 @@ def load_dotenv() -> None:
         value = value.strip()
         if len(value) >= 2 and value[0] == value[-1] and value[0] in {"'", '"'}:
             value = value[1:-1]
-        os.environ.setdefault(name.strip(), value)
+        env_name = name.strip()
+        existing = os.environ.get(env_name)
+        if existing is None or not existing.strip():
+            os.environ[env_name] = value
 
 
 @lru_cache
@@ -102,6 +107,7 @@ def get_settings() -> Settings:
         supabase_publishable_key=os.getenv("SUPABASE_PUBLISHABLE_KEY"),
         supabase_service_role_key=os.getenv("SUPABASE_SERVICE_ROLE_KEY"),
         database_url=os.getenv("DATABASE_URL"),
+        admin_owner_user_id=os.getenv("ADMIN_OWNER_USER_ID", "").strip() or None,
         jwt_audience=os.getenv("SUPABASE_JWT_AUDIENCE", "authenticated"),
         allowed_hosts=tuple(host.strip() for host in os.getenv("API_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(",")),
         vapid_public_key=os.getenv("VAPID_PUBLIC_KEY"),

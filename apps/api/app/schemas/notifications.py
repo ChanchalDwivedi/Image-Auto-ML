@@ -23,6 +23,8 @@ class NotificationPage(BaseModel):
     items: list[Notification]
     total: int
     unread_count: int
+    completed_count: int = Field(default=0, ge=0)
+    attention_count: int = Field(default=0, ge=0)
     page: int
     page_size: int
 

@@ -62,7 +62,22 @@ export default function NewProjectPage() {
       getDraft(id).then((loaded) => {
         if (!active) return;
         setDraft(loaded); setInputs(initialFromDraft(loaded)); setAnalysis(loaded.analysis); setStep(loaded.wizard_step);
-      }).catch(() => { sessionStorage.removeItem("clasviora-active-draft"); });
+      }).catch((error: unknown) => {
+        if (!active) return;
+        const status = error && typeof error === "object" && "status" in error ? Number(error.status) : undefined;
+        if (status === 404 || status === 409) {
+          sessionStorage.removeItem("clasviora-active-draft");
+          const currentUrl = new URL(window.location.href);
+          if (currentUrl.searchParams.get("draft") === id) {
+            currentUrl.searchParams.delete("draft");
+            window.history.replaceState(null, "", `${currentUrl.pathname}${currentUrl.search}${currentUrl.hash}`);
+          }
+          setDraft(null); setInputs(initialInputs); setAnalysis(null); setStep(0);
+          setNotice({ kind: "info", message: "This project is no longer an editable draft. Start a new project instead." });
+          return;
+        }
+        setNotice({ kind: "error", message: wizardError(error) });
+      });
     }
     void restore();
     return () => { active = false; };
@@ -177,6 +192,7 @@ export default function NewProjectPage() {
     setSubmitBusy(true); setNotice(null);
     try {
       await dashboardRequest(`/projects/${encodeURIComponent(draft.id)}/processing`, { method: "POST", headers: { "Idempotency-Key": crypto.randomUUID() }, body: {} });
+      sessionStorage.removeItem("clasviora-active-draft");
       const preferredArchitecture = ARCHITECTURES.find((item) => item.id === inputs.selected_architectures[0])?.id;
       emitViora("Project submitted", 5, 3200);
       router.push(`/dashboard/projects/${encodeURIComponent(draft.id)}/processing${preferredArchitecture ? `?architecture=${encodeURIComponent(preferredArchitecture)}` : ""}`);

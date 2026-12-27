@@ -51,6 +51,7 @@ services:
 
   worker:
     profiles: ["worker"]
+    image: clasviora-worker:tflite
     build:
       context: ..
       dockerfile: infra/worker.Dockerfile
@@ -58,6 +59,8 @@ services:
       WORKER_DATABASE_URL: ${WORKER_DATABASE_URL:?Set WORKER_DATABASE_URL to the restricted runtime URL}
       VALKEY_URL: ${WORKER_VALKEY_URL:?Set WORKER_VALKEY_URL to the authenticated Valkey URL}
       CLASVIORA_STORAGE_ROOT: /var/lib/clasviora
+      OPENVERSE_CLIENT_ID: ${OPENVERSE_CLIENT_ID:-}
+      OPENVERSE_CLIENT_SECRET: ${OPENVERSE_CLIENT_SECRET:-}
     depends_on:
       valkey:
         condition: service_healthy

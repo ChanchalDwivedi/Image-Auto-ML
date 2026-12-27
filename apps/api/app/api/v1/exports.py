@@ -163,7 +163,7 @@ def request_report(project_id: UUID, kind: Literal["comparison", "dataset", "eva
 
 @router.post("/projects/{project_id}/models/{architecture}/{run_id}/exports", response_model=ExportStatus, status_code=202)
 def request_export(project_id: UUID, architecture: str, run_id: UUID,
-                   format: Literal["zip"] = Query(default="zip"),
+                   format: Literal["pytorch", "onnx", "tflite", "zip"] = Query(default="zip"),
                    identity: VerifiedIdentity = Depends(require_identity),
                    settings: Settings = Depends(get_settings)) -> ExportStatus:
     architecture = canonical_architecture(architecture)

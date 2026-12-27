@@ -60,7 +60,7 @@ PLATFORM_KNOWLEDGE: tuple[tuple[str, str], ...] = (
     ),
     (
         "Metrics and deployment formats",
-        "A model's inference latency is measured time for prediction under the recorded benchmark conditions. Model size is the measured stored artifact size; parameter count is the number of learned or trainable values. Confidence is the model's score for a predicted class and is not a guarantee of correctness. PyTorch and ONNX support depend on actual persisted export records. Keras and TFLite are not listed as implemented exports in this application.",
+        "A model's inference latency is measured time for prediction under the recorded benchmark conditions. Model size is the measured stored artifact size; parameter count is the number of learned or trainable values. Confidence is the model's score for a predicted class and is not a guarantee of correctness. PyTorch and ONNX exports are validated against the trained model. TFLite exports are converted from the saved PyTorch model and run through the LiteRT CPU interpreter before they are marked ready.",
     ),
 )
 

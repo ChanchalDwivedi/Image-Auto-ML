@@ -5,6 +5,7 @@ import { useEffect, useRef, useState } from "react";
 import { AlertTriangle, Bell, Check, CircleX, Info, X } from "lucide-react";
 import { useQuery } from "@tanstack/react-query";
 import { dashboardRequest } from "@/lib/dashboard/client-api";
+import { playNotificationTone, unlockNotificationAudio } from "@/lib/notifications/sound";
 
 type ToastNotice = { id: string; title: string; body: string; project_id: string | null; tone: "neutral" | "success" | "warning" | "error" };
 type NotificationPage = { items: Array<{ id: string; title: string; body: string; project_id: string | null; created_at: string }> };
@@ -30,11 +31,21 @@ export function NotificationToasts() {
   });
 
   useEffect(() => {
+    document.addEventListener("pointerdown", unlockNotificationAudio, { passive: true });
+    document.addEventListener("keydown", unlockNotificationAudio);
+    return () => {
+      document.removeEventListener("pointerdown", unlockNotificationAudio);
+      document.removeEventListener("keydown", unlockNotificationAudio);
+    };
+  }, []);
+
+  useEffect(() => {
     if (!query.data) return;
     if (!seen.current) { seen.current = new Set(query.data.items.map((item) => item.id)); return; }
     const unseen = query.data.items.filter((item) => !seen.current?.has(item.id));
     for (const item of query.data.items) seen.current.add(item.id);
     if (unseen.length) {
+      playNotificationTone();
       setToasts((current) => [...unseen.slice().reverse().map((item) => ({ ...item, tone: toneFor(item.title) })), ...current].slice(0, 4));
     }
   }, [query.data]);

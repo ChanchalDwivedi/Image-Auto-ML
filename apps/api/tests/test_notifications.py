@@ -21,6 +21,7 @@ def test_notifications_require_auth_and_validate_query():
     assert client.get("/api/v1/notifications/capabilities").status_code == 401
     assert client.get("/api/v1/notifications/summary").status_code == 401
     assert client.patch(f"/api/v1/notifications/{ITEM}/read").status_code == 401
+    assert client.delete("/api/v1/notifications").status_code == 401
     app.dependency_overrides[require_identity] = lambda: VerifiedIdentity(USER, "one@example.org")
     app.dependency_overrides[get_settings] = lambda: Settings()
     try:
@@ -57,10 +58,15 @@ def test_notifications_forward_only_verified_user(monkeypatch):
         seen.append(("summary", user_id))
         return 3
 
+    def fake_clear(_settings, user_id):
+        seen.append(("clear", user_id))
+        return 4
+
     monkeypatch.setattr(routes, "list_notifications", fake_list)
     monkeypatch.setattr(routes, "mark_notification_read", fake_mark)
     monkeypatch.setattr(routes, "mark_all_notifications_read", fake_all)
     monkeypatch.setattr(routes, "unread_notification_count", fake_count)
+    monkeypatch.setattr(routes, "clear_notifications", fake_clear)
     app.dependency_overrides[require_identity] = lambda: VerifiedIdentity(USER, "one@example.org")
     app.dependency_overrides[get_settings] = lambda: Settings()
     try:
@@ -69,8 +75,9 @@ def test_notifications_forward_only_verified_user(monkeypatch):
         assert client.get(f"/api/v1/notifications/summary?user_id={OTHER}").json() == {"unread_count": 3}
         assert client.patch(f"/api/v1/notifications/{ITEM}/read").status_code == 200
         assert client.post("/api/v1/notifications/read-all").json() == {"updated": 2}
+        assert client.delete("/api/v1/notifications").json() == {"deleted": 4}
         assert seen == [("list", USER, {"page": 1, "page_size": 20, "unread_only": True}),
                         ("summary", USER),
-                        ("mark", USER, ITEM), ("all", USER)]
+                        ("mark", USER, ITEM), ("all", USER), ("clear", USER)]
     finally:
         app.dependency_overrides.clear()

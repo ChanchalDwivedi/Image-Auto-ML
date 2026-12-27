@@ -98,7 +98,10 @@ def list_notifications(settings: Settings, user_id: UUID, *, page: int,
     predicate = " AND read_at IS NULL" if unread_only else ""
     with user_connection(settings, user_id) as connection:
         totals = connection.execute(text("""
-            SELECT count(*) AS total, count(*) FILTER (WHERE read_at IS NULL) AS unread_count
+            SELECT count(*) AS total,
+                count(*) FILTER (WHERE read_at IS NULL) AS unread_count,
+                count(*) FILTER (WHERE lower(title) LIKE '%completed%' OR lower(title) LIKE '%finished%' OR lower(title) LIKE '%ready%') AS completed_count,
+                count(*) FILTER (WHERE lower(title) LIKE '%failed%' OR lower(title) LIKE '%error%' OR lower(title) LIKE '%attention%' OR lower(title) LIKE '%cancelled%' OR lower(title) LIKE '%canceled%') AS attention_count
             FROM public.notifications WHERE user_id = :user_id
         """), {"user_id": user_id}).mappings().one()
         rows = connection.execute(text(f"""
@@ -111,7 +114,10 @@ def list_notifications(settings: Settings, user_id: UUID, *, page: int,
         else:
             total = totals["total"]
     return {"items": [dict(row) for row in rows], "total": total,
-            "unread_count": totals["unread_count"], "page": page, "page_size": page_size}
+            "unread_count": totals["unread_count"],
+            "completed_count": totals["completed_count"],
+            "attention_count": totals["attention_count"],
+            "page": page, "page_size": page_size}
 
 
 def mark_notification_read(settings: Settings, user_id: UUID, notification_id: UUID) -> dict[str, object]:
@@ -133,3 +139,11 @@ def mark_all_notifications_read(settings: Settings, user_id: UUID) -> int:
             WHERE user_id = :user_id AND read_at IS NULL
         """), {"user_id": user_id})
         return result.rowcount
+
+
+def clear_notifications(settings: Settings, user_id: UUID) -> int:
+    """Delete every inbox item for the verified owner."""
+    with user_connection(settings, user_id, write=True) as connection:
+        result = connection.execute(text("DELETE FROM public.notifications WHERE user_id = :user_id"),
+                                    {"user_id": user_id})
+    return result.rowcount

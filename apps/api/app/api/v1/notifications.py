@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, Query
 
 from app.core.auth import VerifiedIdentity, require_identity
 from app.core.config import Settings, get_settings
-from app.core.notifications import list_notifications, mark_all_notifications_read, mark_notification_read, push_is_configured, remove_push_subscription, save_push_subscription, unread_notification_count
+from app.core.notifications import clear_notifications, list_notifications, mark_all_notifications_read, mark_notification_read, push_is_configured, remove_push_subscription, save_push_subscription, unread_notification_count
 from app.schemas.notifications import Notification, NotificationCapabilities, NotificationPage, NotificationSummary, PushSubscriptionRequest
 
 
@@ -58,3 +58,9 @@ def mark_read(notification_id: UUID, identity: VerifiedIdentity = Depends(requir
 def mark_all_read(identity: VerifiedIdentity = Depends(require_identity),
                   settings: Settings = Depends(get_settings)) -> dict[str, int]:
     return {"updated": mark_all_notifications_read(settings, identity.user_id)}
+
+
+@router.delete("", response_model=dict[str, int])
+def clear_inbox(identity: VerifiedIdentity = Depends(require_identity),
+                settings: Settings = Depends(get_settings)) -> dict[str, int]:
+    return {"deleted": clear_notifications(settings, identity.user_id)}

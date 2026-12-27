@@ -1,6 +1,6 @@
 "use client";
 
-import { ChangeEvent, DragEvent, useRef, useState } from "react";
+import { ChangeEvent, DragEvent, useEffect, useRef, useState } from "react";
 import { Illustration } from "@/components/illustration";
 
 type ModelOption = { id: string; name: string; architecture: string; runId?: string };
@@ -24,8 +24,20 @@ export function PlaygroundPanel({ models, defaultModelId, projectId, inferencePa
   const [predictionWarning, setPredictionWarning] = useState<string | null>(null);
   const [predictionId, setPredictionId] = useState<string | null>(null);
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
-  const [feedback, setFeedback] = useState<"correct" | "incorrect" | null>(null);
+  const [feedbackRating, setFeedbackRating] = useState(4);
+  const [feedbackComment, setFeedbackComment] = useState("");
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
   const [feedbackStatus, setFeedbackStatus] = useState<string | null>(null);
+  const [feedbackSaving, setFeedbackSaving] = useState(false);
+  const feedbackDialogRef = useRef<HTMLDialogElement>(null);
+  const feedbackTriggerRef = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const dialog = feedbackDialogRef.current;
+    if (!dialog) return;
+    if (feedbackOpen && !dialog.open) dialog.showModal();
+    if (!feedbackOpen && dialog.open) dialog.close();
+  }, [feedbackOpen]);
   const [status, setStatus] = useState<"idle" | "running" | "error">("idle");
   const [error, setError] = useState<string | null>(null);
 
@@ -37,7 +49,6 @@ export function PlaygroundPanel({ models, defaultModelId, projectId, inferencePa
     setPredictionWarning(null);
     setPredictionId(null);
     setLatencyMs(null);
-    setFeedback(null);
     setFeedbackStatus(null);
     if (!next) return;
     if (!ACCEPTED.includes(next.type)) return setError("Choose a JPEG or PNG image.");
@@ -57,7 +68,7 @@ export function PlaygroundPanel({ models, defaultModelId, projectId, inferencePa
     if (!canRun || status === "running") return;
     const selectedFile = file;
     if (!selectedFile) return;
-    setStatus("running"); setError(null); setPredictions([]); setPredictionWarning(null); setPredictionId(null); setFeedback(null); setFeedbackStatus(null);
+    setStatus("running"); setError(null); setPredictions([]); setPredictionWarning(null); setPredictionId(null); setFeedbackStatus(null);
     window.dispatchEvent(new CustomEvent("viora:event", { detail: { name: "Prediction started", priority: 4, durationMs: 0 } }));
     const started = performance.now();
     try {
@@ -76,14 +87,20 @@ export function PlaygroundPanel({ models, defaultModelId, projectId, inferencePa
   }
 
   async function submitFeedback() {
-    if (!predictionId || !feedback || !projectId) return;
+    if (!predictionId || !projectId || feedbackSaving) return;
     setFeedbackStatus("Saving feedback…");
-    const response = await fetch(`/dashboard/api/v1/predictions/${encodeURIComponent(predictionId)}/feedback`, {
-      method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
-      body: JSON.stringify({ rating: feedback === "correct" ? 5 : 1, verdict: feedback }),
-    });
-    if (!response.ok) { setFeedbackStatus("Feedback could not be saved."); return; }
-    setFeedbackStatus("Feedback saved.");
+    setFeedbackSaving(true);
+    try {
+      const response = await fetch(`/dashboard/api/v1/predictions/${encodeURIComponent(predictionId)}/feedback`, {
+        method: "POST", headers: { "Content-Type": "application/json" }, credentials: "same-origin",
+        body: JSON.stringify({ rating: feedbackRating, verdict: feedbackRating <= 2 ? "incorrect" : feedbackRating === 3 ? "not_sure" : "correct", comment: feedbackComment.trim() || null }),
+      });
+      if (!response.ok) { setFeedbackStatus("Feedback could not be saved. Please try again."); return; }
+      setFeedbackStatus("Feedback saved. Thank you!");
+      setFeedbackOpen(false);
+    } catch {
+      setFeedbackStatus("Feedback could not be saved. Please try again.");
+    } finally { setFeedbackSaving(false); }
   }
 
   return <section aria-labelledby="playground-heading" className="space-y-5 rounded-2xl border bg-card p-5 shadow-sm">
@@ -101,6 +118,24 @@ export function PlaygroundPanel({ models, defaultModelId, projectId, inferencePa
     {error && <p role="alert" className="text-sm text-destructive">{error}</p>}
     <button type="button" disabled={!canRun || status === "running"} onClick={run} className="rounded-md bg-primary px-4 py-2 text-primary-foreground disabled:cursor-not-allowed disabled:opacity-50">{status === "running" ? "Running…" : "Run prediction"}</button>
     {status === "running" && <p role="status" className="text-sm text-muted-foreground">Running inference…</p>}
-    {!!predictions.length && <div aria-live="polite" className="space-y-3"><div className="flex items-center justify-between"><h3 className="font-medium">Predictions</h3>{latencyMs !== null && <span className="text-sm text-muted-foreground">{latencyMs} ms client time</span>}</div>{predictionWarning && <p role="alert" className="text-sm text-muted-foreground">{predictionWarning}</p>}{predictions.map((prediction) => <div key={prediction.label} className="space-y-1"><div className="flex justify-between text-sm"><span>{prediction.label}</span><span>{Math.round(prediction.probability * 100)}%</span></div><div className="h-2 rounded-full bg-muted"><div className="h-2 rounded-full bg-primary" style={{ width: `${Math.max(0, Math.min(100, prediction.probability * 100))}%` }} /></div></div>)}<fieldset className="flex gap-4 text-sm"><legend className="sr-only">Was this prediction correct?</legend><label><input type="radio" name="prediction-feedback" checked={feedback === "correct"} onChange={() => setFeedback("correct")} /> Correct</label><label><input type="radio" name="prediction-feedback" checked={feedback === "incorrect"} onChange={() => setFeedback("incorrect")} /> Incorrect</label></fieldset><button type="button" disabled={!feedback || !predictionId} onClick={() => void submitFeedback()} className="rounded-md border px-3 py-2 text-sm disabled:opacity-50">Submit feedback</button>{feedbackStatus && <p role="status" className="text-sm text-muted-foreground">{feedbackStatus}</p>}</div>}
+    {!!predictions.length && <div aria-live="polite" className="space-y-3"><div className="flex items-center justify-between"><h3 className="font-medium">Predictions</h3>{latencyMs !== null && <span className="text-sm text-muted-foreground">{latencyMs} ms client time</span>}</div>{predictionWarning && <p role="alert" className="text-sm text-muted-foreground">{predictionWarning}</p>}{predictions.map((prediction) => <div key={prediction.label} className="space-y-1"><div className="flex justify-between text-sm"><span>{prediction.label}</span><span>{Math.round(prediction.probability * 100)}%</span></div><div className="h-2 rounded-full bg-muted"><div className="h-2 rounded-full bg-primary" style={{ width: `${Math.max(0, Math.min(100, prediction.probability * 100))}%` }} /></div></div>)}<button ref={feedbackTriggerRef} type="button" disabled={!predictionId || feedbackStatus === "Feedback saved. Thank you!"} onClick={() => { setFeedbackStatus(null); setFeedbackOpen(true); }} className="rounded-md border px-3 py-2 text-sm disabled:opacity-50">Share feedback</button>{feedbackStatus && <p role="status" className="text-sm text-muted-foreground">{feedbackStatus}</p>}</div>}
+    <dialog ref={feedbackDialogRef} aria-labelledby="feedback-title" aria-describedby="feedback-description" onClose={() => { setFeedbackOpen(false); feedbackTriggerRef.current?.focus(); }} className="feedback-dialog">
+      <div className="feedback-dialog-inner">
+        <button className="feedback-close" type="button" aria-label="Close feedback" onClick={() => setFeedbackOpen(false)}>×</button>
+        <h2 id="feedback-title">Meta Feedback!</h2>
+        <p id="feedback-description" className="feedback-subtitle">Feel Free To Share Your Feedback With Us</p>
+        <div className="feedback-divider" />
+        <fieldset className="feedback-rating">
+          <legend className="sr-only">Rate your experience from one to five</legend>
+          <div className="feedback-faces">{["😞", "😐", "😶", "😍", "🤩"].map((face, index) => <button key={face} type="button" aria-label={`${index + 1} out of 5: ${["Very poor", "Poor", "Okay", "Nice", "Excellent"][index]}`} aria-pressed={feedbackRating === index + 1} className={feedbackRating === index + 1 ? "is-selected" : ""} onClick={() => setFeedbackRating(index + 1)}>{face}</button>)}</div>
+          <input aria-label="Experience rating" type="range" min="1" max="5" value={feedbackRating} onChange={(event) => setFeedbackRating(Number(event.target.value))} />
+          <span className="feedback-rating-label">{["Very poor", "Poor", "Okay", "Nice", "Excellent"][feedbackRating - 1]}</span>
+        </fieldset>
+        <label className="feedback-comment-label" htmlFor="feedback-comment">Tell Us About Your Experience</label>
+        <textarea id="feedback-comment" maxLength={300} value={feedbackComment} onChange={(event) => setFeedbackComment(event.target.value)} placeholder="Share a little about your experience…" />
+        <div className="feedback-dialog-footer"><span aria-live="polite">{feedbackComment.length} / 300</span></div>
+        <div className="feedback-actions"><button type="button" className="feedback-dismiss" onClick={() => setFeedbackOpen(false)}>Dismiss</button><button type="button" className="feedback-send" disabled={feedbackSaving} onClick={() => void submitFeedback()}>{feedbackSaving ? "Sending…" : "Send Feedback"}</button></div>
+      </div>
+    </dialog>
   </section>;
 }

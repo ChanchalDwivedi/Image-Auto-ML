@@ -53,6 +53,8 @@ def read_draft(settings: Settings, user_id: UUID, project_id: UUID) -> dict[str,
         """), {"project_id": project_id, "user_id": user_id}).mappings().one_or_none()
         if row is None:
             raise HTTPException(status_code=404, detail="Project not found")
+        if row["status"] != "draft":
+            raise HTTPException(status_code=404, detail="Draft not found")
         classes = _classes(connection, project_id)
         analysis = connection.execute(text("""
             SELECT id, input_version, fingerprint, model, result, confirmed_at

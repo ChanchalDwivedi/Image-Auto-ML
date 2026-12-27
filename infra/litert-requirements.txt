@@ -1,0 +1,4 @@
+litert-torch==0.11.1
+ai-edge-litert==2.4.1
+litert-converter==0.6.0
+litert-quantizer==0.12.0

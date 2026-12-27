@@ -13,10 +13,6 @@ import { ModelCharts } from "./model-charts";
 const tabs = ["Overview", "Training", "Confusion", "Class metrics", "Dataset", "Technical"] as const;
 type Tab = typeof tabs[number];
 const fmt = (value: number | null, digits = 3) => value === null || !Number.isFinite(value) ? "—" : value.toFixed(digits);
-type MetricTone = "brand" | "indigo";
-const metric = (label: string, value: string, tone: MetricTone) => <article className={`model-overview-card model-overview-card--${tone}`} key={label}>
-  <span className="model-overview-card-label">{label}</span><strong>{value}</strong>
-</article>;
 
 function ConfusionPanel({ architecture, accuracy, confusion }: {
   architecture: string;
@@ -218,6 +214,55 @@ function TrainingSummaryPanel({ architecture, history, bestEpoch }: {
   </section>;
 }
 
+function OverviewPanel({ architecture, model, testSize }: {
+  architecture: string;
+  model: ModelDetailData["model"];
+  testSize: number;
+}) {
+  const accuracy = model.accuracy;
+  const percent = (value: number | null) => value === null || !Number.isFinite(value) ? null : Math.max(0, Math.min(1, value)) * 100;
+  const accuracyPercent = percent(accuracy);
+  const score = model.score !== null && Number.isFinite(model.score) ? Math.max(0, Math.min(100, model.score)) : null;
+  const correct = model.correct;
+  const incorrect = model.incorrect;
+  const testCount = Number.isFinite(testSize) && testSize > 0 ? testSize : null;
+  const errorRate = incorrect !== null && testCount ? incorrect / testCount : null;
+  const paramMillions = model.total_params === null || !Number.isFinite(model.total_params) ? null : model.total_params / 1_000_000;
+  const metrics = [
+    { title: "Macro average", entries: [{ label: "Precision", value: model.macro_precision }, { label: "Recall", value: model.macro_recall }, { label: "F1 Score", value: model.macro_f1 }] },
+    { title: "Weighted average", entries: [{ label: "Precision", value: model.weighted_precision }, { label: "Recall", value: model.weighted_recall }, { label: "F1 Score", value: model.weighted_f1 }] },
+  ];
+  const formatAccuracy = accuracyPercent === null ? "—" : `${accuracyPercent.toFixed(1)}%`;
+
+  return <section className="model-performance-card" aria-labelledby="model-performance-heading">
+    <header className="model-performance-heading"><span className="model-performance-icon" aria-hidden="true">▦</span><div><h2 id="model-performance-heading">Model Performance</h2><p>Evaluation results · {architecture}</p></div></header>
+    <section className="model-performance-hero" aria-label="Test accuracy summary">
+      <div className="model-performance-score" style={{ background: `conic-gradient(var(--brand) ${score ?? 0}%, var(--surface-soft) ${score ?? 0}% 100%)` }} aria-label={`Overall score ${score === null ? "not recorded" : `${score.toFixed(0)} out of 100`}`}><div><strong>{score === null ? "—" : score.toFixed(0)}</strong><small>Overall score</small></div></div>
+      <div className="model-performance-accuracy"><span>Test accuracy</span><strong>{formatAccuracy}</strong><p>{correct === null || !testCount ? "Correct predictions unavailable" : `${correct} out of ${testCount} predictions correct`}</p><div className="model-performance-progress" role="progressbar" aria-label="Test accuracy" aria-valuemin={0} aria-valuemax={100} aria-valuenow={accuracyPercent ?? 0} aria-valuetext={formatAccuracy}><i style={{ width: `${accuracyPercent ?? 0}%` }} /></div></div>
+    </section>
+    <div className="model-performance-predictions">
+      <article><span className="model-performance-prediction-icon is-correct" aria-hidden="true">✓</span><div><small>Correct predictions</small><strong>{correct === null ? "—" : String(correct).padStart(2, "0")}</strong><p>{accuracyPercent === null ? "Accuracy not recorded" : `${accuracyPercent.toFixed(0)}% of test samples`}</p></div></article>
+      <article><span className="model-performance-prediction-icon" aria-hidden="true">⊙</span><div><small>Incorrect predictions</small><strong>{incorrect === null ? "—" : String(incorrect).padStart(2, "0")}</strong><p>{errorRate === null ? "Error rate not recorded" : `${(errorRate * 100).toFixed(0)}% error rate`}</p></div></article>
+    </div>
+    <section className="model-performance-section" aria-labelledby="model-classification-heading"><h3 id="model-classification-heading"><span aria-hidden="true">▥</span> Classification metrics</h3>
+      <div className="model-performance-metric-groups">{metrics.map((group) => <article className="model-performance-metric-card" key={group.title}><h4>{group.title}</h4>{group.entries.map((entry) => {
+        const value = percent(entry.value);
+        return <div className="model-performance-metric-row" key={entry.label}><span>{entry.label}</span><strong>{fmt(entry.value)}</strong><div className="model-performance-progress" role="progressbar" aria-label={`${group.title} ${entry.label}`} aria-valuemin={0} aria-valuemax={100} aria-valuenow={value ?? 0} aria-valuetext={entry.value === null ? "Not recorded" : fmt(entry.value)}><i style={{ width: `${value ?? 0}%` }} /></div></div>;
+      })}</article>)}</div>
+    </section>
+    <section className="model-performance-section" aria-labelledby="model-efficiency-heading"><h3 id="model-efficiency-heading"><span aria-hidden="true">ϟ</span> Speed &amp; efficiency</h3>
+      <div className="model-performance-efficiency-grid">
+        <article><span className="model-performance-efficiency-icon is-blue" aria-hidden="true">ϟ</span><small>Inference latency</small><strong>{model.latency_ms === null ? "Not measured" : <>{fmt(model.latency_ms, 2)} <small>ms</small></>}</strong></article>
+        <article><span className="model-performance-efficiency-icon is-gold" aria-hidden="true">◴</span><small>Training duration</small><strong>{model.duration_seconds === null ? "Not recorded" : <>{fmt(model.duration_seconds, 2)} <small>s</small></>}</strong></article>
+        <article><span className="model-performance-efficiency-icon" aria-hidden="true">⬡</span><small>Artifact size</small><strong>{model.artifact_size_bytes === null ? "Not recorded" : <>{(model.artifact_size_bytes / 1048576).toFixed(1)} <small>MB</small></>}</strong></article>
+        <article><span className="model-performance-efficiency-icon is-green" aria-hidden="true">⌘</span><small>Model parameters</small><strong>{paramMillions === null ? "Not recorded" : <>{paramMillions.toFixed(2)} <small>M</small></>}</strong>{model.total_params === null ? null : <p>{model.total_params.toLocaleString()} parameters</p>}</article>
+      </div>
+      <div className="model-performance-end-to-end"><span><span aria-hidden="true">⌁</span> End-to-end latency</span><strong>{model.end_to_end_latency_ms === null ? "Not measured / reported" : `${fmt(model.end_to_end_latency_ms, 2)} ms`}</strong></div>
+    </section>
+    <footer className="model-performance-insight"><span aria-hidden="true">ⓘ</span><div><strong>Evaluation insight</strong><p>{testCount ? `Metrics use ${testCount} held-out test ${testCount === 1 ? "sample" : "samples"}. Results describe this split and may vary on new images.` : "The held-out test sample count is not available for this evaluation."}</p></div></footer>
+  </section>;
+}
+
 export default function ModelDetailPanel({ data, architectureId = data.model.architecture }: { data: ModelDetailData; architectureId?: string }) {
   const [tab, setTab] = useState<Tab>("Overview");
   const [playgroundOpen, setPlaygroundOpen] = useState(false);
@@ -254,23 +299,7 @@ export default function ModelDetailPanel({ data, architectureId = data.model.arc
       ? <div className="app-state" role="alert">Details for {selectedArchitecture} are unavailable. <button type="button" onClick={() => void selectedModelQuery.refetch()}>Retry</button></div>
       : <div className="app-state" role="status">Loading {selectedArchitecture} model details…</div>
     : <>
-      {panel("Overview", <div className="model-overview-grid">
-        {metric("Test accuracy", fmt(viewData.model.accuracy), "brand")}
-        {metric("Macro precision", fmt(viewData.model.macro_precision), "indigo")}
-        {metric("Macro recall", fmt(viewData.model.macro_recall), "brand")}
-        {metric("Macro F1", fmt(viewData.model.macro_f1), "indigo")}
-        {metric("Weighted precision", fmt(viewData.model.weighted_precision), "brand")}
-        {metric("Weighted recall", fmt(viewData.model.weighted_recall), "indigo")}
-        {metric("Weighted F1", fmt(viewData.model.weighted_f1), "brand")}
-        {metric("Overall score", fmt(viewData.model.score), "indigo")}
-        {metric("Correct", viewData.model.correct === null ? "—" : String(viewData.model.correct), "brand")}
-        {metric("Incorrect", viewData.model.incorrect === null ? "—" : String(viewData.model.incorrect), "indigo")}
-        {metric("Latency", viewData.model.latency_ms === null ? "—" : `${fmt(viewData.model.latency_ms, 2)} ms`, "brand")}
-        {metric("End-to-end latency", viewData.model.end_to_end_latency_ms === null ? "—" : `${fmt(viewData.model.end_to_end_latency_ms, 2)} ms`, "indigo")}
-        {metric("Training duration", viewData.model.duration_seconds === null ? "—" : `${fmt(viewData.model.duration_seconds, 2)} s`, "brand")}
-        {metric("Artifact", viewData.model.artifact_size_bytes === null ? "—" : `${(viewData.model.artifact_size_bytes / 1048576).toFixed(1)} MB`, "indigo")}
-        {metric("Parameters", viewData.model.total_params === null ? "—" : viewData.model.total_params.toLocaleString(), "brand")}
-      </div>)}
+      {panel("Overview", <OverviewPanel architecture={viewData.model.architecture} model={viewData.model} testSize={viewData.run.test_size} />)}
       {panel("Training", <TrainingSummaryPanel architecture={viewData.model.architecture} history={modelHistory} bestEpoch={viewData.model.best_epoch} />)}
       {panel("Confusion", <ConfusionPanel architecture={viewData.model.architecture} accuracy={viewData.model.accuracy} confusion={viewData.confusion} />)}
       {panel("Class metrics", <ClassMetricsPanel architecture={viewData.model.architecture} model={viewData.model} classes={viewData.classes} />)}

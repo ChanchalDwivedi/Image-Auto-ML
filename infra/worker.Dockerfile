@@ -20,10 +20,15 @@ RUN pip install --no-cache-dir --only-binary=:all: \
     && pip install --no-cache-dir --only-binary=:all: -r /tmp/worker-requirements-rest.txt
 
 COPY apps/api/app ./app
+COPY infra/litert-requirements.txt /tmp/litert-requirements.txt
+RUN python -m venv --system-site-packages /opt/litert-venv \
+    && /opt/litert-venv/bin/pip install --no-cache-dir --only-binary=:all: -r /tmp/litert-requirements.txt \
+    && /opt/litert-venv/bin/pip install --no-cache-dir --no-deps --force-reinstall torchao==0.14.1
 RUN mkdir -p /var/lib/clasviora \
     && chown -R clasviora:clasviora /opt/clasviora /var/lib/clasviora
 
 USER 10001:10001
 ENV CLASVIORA_STORAGE_ROOT=/var/lib/clasviora
+ENV LITERT_TORCH_PYTHON=/opt/litert-venv/bin/python
 
 CMD ["celery", "-A", "app.worker.celery_app:celery_app", "worker", "--loglevel=INFO", "--concurrency=1", "--prefetch-multiplier=1"]

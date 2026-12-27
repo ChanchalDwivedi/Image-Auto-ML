@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { publicAuthConfig } from "@/lib/auth/config";
 import { configuredApiOrigin, dashboardIdentity } from "@/lib/dashboard/server-api";
+import { modelExportProxyPath } from "@/lib/dashboard/export-proxy-path";
 
 export const dynamic = "force-dynamic";
 
@@ -33,31 +34,14 @@ function allowedPath(parts: string[], method: string): string | null {
   if (method === "POST" && feedbackPath) return `/api/${path}`;
   // Export and report reads are intentionally explicit: downloads must never
   // turn this proxy into a general-purpose API forwarder.
-  const modelExportPath = parts.length === 8
-    && parts[0] === "v1"
-    && parts[1] === "projects"
-    && /^[0-9a-fA-F-]{36}$/.test(parts[2])
-    && parts[3] === "models"
-    && /^[0-9a-fA-F-]{36}$/.test(parts[4])
-    && parts[5] === "exports"
-    && /^[0-9a-fA-F-]{36}$/.test(parts[6])
-    && ["status", "download"].includes(parts[7]);
-  if (method === "GET" && modelExportPath) return `/api/${path}`;
+  const modelExportTarget = modelExportProxyPath(parts, method);
+  if (modelExportTarget) return modelExportTarget;
   const chartPath = parts.length === 8
     && parts[0] === "v1" && parts[1] === "projects"
     && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "models"
     && parts[4].length > 0 && /^[0-9a-fA-F-]{36}$/.test(parts[5])
     && parts[6] === "charts" && /^[a-z_]+$/.test(parts[7]);
   if (method === "GET" && chartPath) return `/api/${path}`;
-  const modelExportCreatePath = parts.length === 7
-    && parts[0] === "v1"
-    && parts[1] === "projects"
-    && /^[0-9a-fA-F-]{36}$/.test(parts[2])
-    && parts[3] === "models"
-    && parts[4].length > 0
-    && /^[0-9a-fA-F-]{36}$/.test(parts[5])
-    && parts[6] === "exports";
-  if (method === "POST" && modelExportCreatePath) return `/api/${path}`;
   const reportPath = parts.length === 6
     && parts[0] === "v1"
     && parts[1] === "projects"
@@ -72,6 +56,13 @@ function allowedPath(parts: string[], method: string): string | null {
   if (method === "POST" && reportCreatePath) return `/api/${path}`;
   if (method === "GET" && ["v1/dashboard/summary", "v1/projects", "v1/profile", "v1/preferences"].includes(path)) return `/api/${path}`;
   if (method === "GET" && path === "v1/admin/overview") return `/api/${path}`;
+  if (method === "GET" && path === "v1/admin/users") return `/api/${path}`;
+  if (method === "GET" && parts.length === 3 && parts[0] === "v1" && parts[1] === "admin"
+      && ["projects", "jobs", "resources", "providers", "analytics", "feedback", "logs", "settings"].includes(parts[2])) return `/api/${path}`;
+  if (method === "PATCH" && parts.length === 5 && parts[0] === "v1" && parts[1] === "admin" && parts[2] === "users"
+      && /^[0-9a-fA-F-]{36}$/.test(parts[3]) && parts[4] === "role") return `/api/${path}`;
+  if (method === "PATCH" && parts.length === 4 && parts[0] === "v1" && parts[1] === "admin" && parts[2] === "feedback"
+      && /^[0-9a-fA-F-]{36}$/.test(parts[3])) return `/api/${path}`;
   if (method === "GET" && ["v1/notifications", "v1/notifications/summary", "v1/notifications/capabilities"].includes(path)) return `/api/${path}`;
   const assistantSessionPath = parts.length === 4 && parts[0] === "v1" && parts[1] === "assistant" && parts[2] === "sessions" && /^[0-9a-fA-F-]{36}$/.test(parts[3]);
   if (method === "GET" && path === "v1/assistant/sessions") return `/api/${path}`;
@@ -83,6 +74,7 @@ function allowedPath(parts: string[], method: string): string | null {
   if (method === "GET" && /^v1\/projects\/[0-9a-fA-F-]{36}\/draft$/.test(path)) return `/api/${path}`;
   if (method === "POST" && path === "v1/projects") return `/api/${path}`;
   if (method === "POST" && path === "v1/notifications/read-all") return `/api/${path}`;
+  if (method === "DELETE" && path === "v1/notifications") return `/api/${path}`;
   if (method === "PATCH" && parts.length === 4 && parts[0] === "v1" && parts[1] === "notifications" && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "read") return `/api/${path}`;
   if ((method === "PUT" || method === "DELETE") && path === "v1/notifications/push-subscription") return `/api/${path}`;
   const processingMutation = parts.length >= 4 && parts[0] === "v1" && parts[1] === "projects" && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "processing" && (parts.length === 4 || (parts.length === 5 && ["cancel", "retry"].includes(parts[4])));
