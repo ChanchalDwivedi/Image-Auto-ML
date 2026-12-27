@@ -25,3 +25,15 @@ __pycache__/
 *.tflite
 /.local/clasviora-storage/
 infra/local/.env.worker
+
+# Local-only and planning artifacts
+/.local/
+/.agents/
+/.codex/
+/AGENTS.md
+/apps/web/AGENTS.md
+/Codex_Approved_20_Prompts_TXT/
+/Project summary.pdf
+/project_initial_testing.md
+/docs/
+/apps/api/*celerybeat-schedule.*

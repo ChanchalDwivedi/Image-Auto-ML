@@ -21,7 +21,7 @@ export const metadata: Metadata = {
     description: "Build intelligent image classification models without writing machine learning code.",
     images: ["/social-preview.jpg"],
   },
-  icons: { icon: [{ url: "/brand/favicon.svg", type: "image/svg+xml" }, { url: "/brand/favicon.png", sizes: "1024x1024", type: "image/png" }], apple: "/brand/application-icon-192.png" },
+  icons: { icon: [{ url: "/brand/favicon.svg", type: "image/svg+xml" }], apple: "/brand/apple-touch-icon.png" },
 };
 
 export default function RootLayout({ children }: Readonly<{ children: React.ReactNode }>) {
