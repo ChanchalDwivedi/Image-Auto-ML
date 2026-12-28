@@ -5,6 +5,7 @@ import { callbackErrorPath, callbackKind } from "@/lib/auth/callback-kind";
 import { safeNextPath } from "@/lib/auth/redirect";
 import { createRecoveryCookie, recoveryCookieName, recoveryCookieOptions } from "@/lib/auth/recovery-cookie";
 import { createVerificationCookie, verificationCookieName, verificationCookieOptions } from "@/lib/auth/verification-cookie";
+import { safeLogField } from "@/lib/security/safe-log";
 
 export const runtime = "nodejs";
 
@@ -22,8 +23,14 @@ export async function GET(request: NextRequest) {
     response.headers.set("Referrer-Policy", "no-referrer");
     return response;
   };
-  if (!config) return redirect("/login?state=unavailable");
-  if (query.has("error")) return redirect(errorPath);
+  if (!config) {
+    console.error("auth_callback_config_unavailable");
+    return redirect("/login?state=unavailable");
+  }
+  if (query.has("error")) {
+    console.warn(`auth_callback_provider_error code=${safeLogField(query.get("error_code"))} status=${safeLogField(query.get("error"))}`);
+    return redirect(errorPath);
+  }
 
   const pendingCookies: { name: string; value: string; options?: Record<string, unknown> }[] = [];
   const auth = createServerClient(config.url, config.key, {
@@ -43,13 +50,17 @@ export async function GET(request: NextRequest) {
     if (code && (kind === "oauth" || kind === "email" || kind === "recovery")) {
       const result = await auth.auth.exchangeCodeForSession(code);
       error = !!result.error;
+      if (result.error) console.warn(`auth_callback_exchange_failed status=${safeLogField(result.error.status)} code=${safeLogField(result.error.code)} name=${safeLogField(result.error.name)}`);
     } else if (tokenHash && (kind === "email" || kind === "recovery") && type) {
       const result = await auth.auth.verifyOtp({ token_hash: tokenHash, type: type as "email" | "signup" | "recovery" });
       error = !!result.error;
     }
     if (error) return redirect(errorPath);
     const { data, error: userError } = await auth.auth.getUser();
-    if (userError || !data.user) return redirect(errorPath);
+    if (userError || !data.user) {
+      console.warn(`auth_callback_user_failed status=${safeLogField(userError?.status)} code=${safeLogField(userError?.code)} name=${safeLogField(userError?.name)}`);
+      return redirect(errorPath);
+    }
     if (!data.user.email_confirmed_at) return redirect("/verify-email");
 
     if (emailConfirmation) {
@@ -72,7 +83,8 @@ export async function GET(request: NextRequest) {
       response.cookies.set(recoveryCookieName, marker, recoveryCookieOptions(config.siteOrigin));
     }
     return response;
-  } catch {
+  } catch (error) {
+    console.error(`auth_callback_exception name=${safeLogField(error instanceof Error ? error.name : "unknown")} message=${safeLogField(error instanceof Error ? error.message : "unknown")}`);
     return redirect(errorPath);
   }
 }
