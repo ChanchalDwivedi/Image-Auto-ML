@@ -24,6 +24,10 @@ const connectSources = [
   "https://challenges.cloudflare.com",
 ].filter((source): source is string => Boolean(source));
 
+const upgradeInsecureRequests = process.env.NEXT_PUBLIC_SITE_URL?.startsWith("https://")
+  ? ["upgrade-insecure-requests"]
+  : [];
+
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   allowedDevOrigins: ["127.0.0.1"],
@@ -47,7 +51,7 @@ const nextConfig: NextConfig = {
           "font-src 'self' data:",
           `connect-src ${connectSources.join(" ")}`,
           "frame-src https://challenges.cloudflare.com",
-          "upgrade-insecure-requests",
+          ...upgradeInsecureRequests,
         ].join("; ") },
       ],
     }];
