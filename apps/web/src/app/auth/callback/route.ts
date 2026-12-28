@@ -24,7 +24,14 @@ export async function GET(request: NextRequest) {
     return response;
   };
   if (!config) {
-    console.error("auth_callback_config_unavailable");
+    const rawUrl = process.env.NEXT_PUBLIC_SUPABASE_URL ?? "";
+    const rawKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY ?? process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY ?? "";
+    const rawSite = process.env.NEXT_PUBLIC_SITE_URL ?? "";
+    let urlShape = "invalid";
+    let siteShape = "invalid";
+    try { const parsed = new URL(rawUrl); urlShape = `${parsed.protocol}//${parsed.hostname}${parsed.pathname}`; } catch { /* logged as invalid */ }
+    try { const parsed = new URL(rawSite); siteShape = `${parsed.protocol}//${parsed.hostname}${parsed.pathname}`; } catch { /* logged as invalid */ }
+    console.error(`auth_callback_config_unavailable has_url=${Boolean(rawUrl)} has_key=${Boolean(rawKey)} has_site=${Boolean(rawSite)} url_shape=${safeLogField(urlShape)} site_shape=${safeLogField(siteShape)}`);
     return redirect("/login?state=unavailable");
   }
   if (query.has("error")) {
