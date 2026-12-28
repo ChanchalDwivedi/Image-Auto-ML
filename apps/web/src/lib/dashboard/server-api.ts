@@ -42,7 +42,7 @@ export function configuredApiOrigin(): string | null {
   if (!configured) return null;
   try {
     const url = new URL(configured);
-    const localHttp = url.protocol === "http:" && ["localhost", "127.0.0.1"].includes(url.hostname);
+    const localHttp = url.protocol === "http:" && ["api", "localhost", "127.0.0.1"].includes(url.hostname);
     if ((url.protocol !== "https:" && !localHttp) || url.username || url.password ||
         url.pathname !== "/" || url.search || url.hash) return null;
     return url.origin;
