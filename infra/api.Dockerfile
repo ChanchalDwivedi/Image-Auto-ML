@@ -16,7 +16,7 @@ RUN pip install --no-cache-dir --only-binary=:all: \
       torch==2.9.1 torchvision==0.24.1 \
     && grep -Ev '^(torch|torchvision)==' /tmp/requirements.txt > /tmp/requirements-rest.txt \
     && pip install --no-cache-dir --only-binary=:all: -r /tmp/requirements-rest.txt \
-    && pip install --no-cache-dir --only-binary=:all: uvicorn==0.56.0
+    && pip install --no-cache-dir --only-binary=:all: uvicorn==0.56.0 reportlab==4.4.3
 
 COPY apps/api/app ./app
 COPY apps/api/alembic ./alembic
