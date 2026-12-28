@@ -15,7 +15,8 @@ async function loginLimit(action: "reserve" | "failure" | "success" | "admin_log
   const ip = dev ? "127.0.0.1" : (headerName && trustedHeaders.has(headerName) ? request.headers.get(headerName) : null);
   try {
     const target = new URL(api ?? "");
-    if (!dev && target.protocol !== "https:") return { ok: false, status: 503, retryAfter: null };
+    const internalApi = target.protocol === "http:" && ["api", "localhost", "127.0.0.1"].includes(target.hostname);
+    if (!dev && target.protocol !== "https:" && !internalApi) return { ok: false, status: 503, retryAfter: null };
   } catch { return { ok: false, status: 503, retryAfter: null }; }
   if (!api || !secret || !ip) return { ok: false, status: 503, retryAfter: null };
   try {
