@@ -18,7 +18,11 @@ async function loginLimit(action: "reserve" | "failure" | "success" | "admin_log
     const internalApi = target.protocol === "http:" && ["api", "localhost", "127.0.0.1"].includes(target.hostname);
     if (!dev && target.protocol !== "https:" && !internalApi) return { ok: false, status: 503, retryAfter: null };
   } catch { return { ok: false, status: 503, retryAfter: null }; }
-  if (!api || !secret || !ip) return { ok: false, status: 503, retryAfter: null };
+  if (!api || !secret || !ip) {
+    const reason = !api ? "api_url" : !secret ? "secret" : "client_ip";
+    console.warn(`auth_login_limiter_unavailable reason=${reason}`);
+    return { ok: false, status: 503, retryAfter: null };
+  }
   try {
     const response = await fetch(`${api.replace(/\/$/, "")}/api/v1/internal/auth-login-limit`, {
       method: "POST", headers: { "Content-Type": "application/json", "X-Internal-Auth": secret },
