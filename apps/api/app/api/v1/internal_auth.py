@@ -35,8 +35,13 @@ def login_limit(value: LoginLimitRequest, request: Request,
     if not secret or not hmac.compare_digest(supplied.encode(), secret.encode()):
         log.warning("internal_login_limiter_rejected category=unauthorized")
         raise HTTPException(status_code=401, detail="Unauthorized")
-    if request.url.scheme != "https" and request.client and request.client.host not in {"127.0.0.1", "::1", "testclient"}:
-        raise HTTPException(status_code=400, detail="Secure transport required")
+    if request.url.scheme != "https" and request.client:
+        try:
+            internal_client = ipaddress.ip_address(request.client.host).is_private
+        except ValueError:
+            internal_client = request.client.host in {"testclient"}
+        if request.client.host not in {"127.0.0.1", "::1", "testclient"} and not internal_client:
+            raise HTTPException(status_code=400, detail="Secure transport required")
     normalized = value.email.strip().casefold()
     digest = hmac.new(secret.encode(), normalized.encode(), hashlib.sha256).hexdigest()
     if not settings.database_url:
