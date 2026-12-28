@@ -22,7 +22,7 @@ def current_admin_mfa_state(settings: Settings, user_id: UUID) -> AdminMfaState:
     with user_connection(settings, user_id) as connection:
         row = connection.execute(
             text("""
-                WITH current_role AS (
+                WITH role_state AS (
                     SELECT EXISTS (
                         SELECT 1 FROM public.user_roles
                         WHERE user_id = :user_id AND role = 'admin'
@@ -33,7 +33,7 @@ def current_admin_mfa_state(settings: Settings, user_id: UUID) -> AdminMfaState:
                         THEN private.user_has_verified_totp(:user_id)
                         ELSE false
                     END AS has_verified_totp
-                FROM current_role
+                FROM role_state
             """),
             {"user_id": user_id},
         ).mappings().one()
