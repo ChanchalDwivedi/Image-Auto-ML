@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { registerSchema, resetSchema, emailSchema, maskEmail, passwordStrength } from "../src/lib/auth/validation.ts";
+import { registerSchema, resetSchema, loginRequestSchema, emailSchema, maskEmail, passwordStrength } from "../src/lib/auth/validation.ts";
 import { safeNextPath } from "../src/lib/auth/redirect.ts";
 import { callbackErrorPath, callbackKind } from "../src/lib/auth/callback-kind.ts";
 
@@ -21,6 +21,14 @@ test("password match, length and terms are enforced without truncation", () => {
   assert.equal(registerSchema.safeParse({ fullName: "Ada", email: "ada@example.org", password: "long enough password", confirmPassword: "long enough password", termsAccepted: false }).success, false);
 });
 
+test("login API payload requires a bounded non-empty CAPTCHA token", () => {
+  const credentials = { email: "person@example.org", password: "correct horse battery staple" };
+  assert.equal(loginRequestSchema.safeParse(credentials).success, false);
+  assert.equal(loginRequestSchema.safeParse({ ...credentials, captchaToken: " " }).success, false);
+  assert.equal(loginRequestSchema.safeParse({ ...credentials, captchaToken: "turnstile-test-token" }).success, true);
+  assert.equal(loginRequestSchema.safeParse({ ...credentials, captchaToken: "x".repeat(2049) }).success, false);
+});
+
 test("email validation accepts valid domains and rejects malformed input", () => {
   assert.equal(emailSchema.safeParse("name@example.technology").success, true);
   assert.equal(emailSchema.safeParse("name@example.in").success, true);
@@ -39,7 +47,11 @@ test("only a recovery token hash can open the recovery session", () => {
   assert.equal(callbackKind("normal-code", null, "recovery"), "recovery");
   assert.equal(callbackKind(null, "recovery-hash", "recovery"), "recovery");
   assert.equal(callbackKind("oauth-code", null, null), "oauth");
-  assert.equal(callbackKind(null, "confirmation-hash", "email"), "email");
+  assert.equal(callbackKind(null, "b".repeat(64), "email"), "email");
+  assert.equal(callbackKind(null, "a".repeat(64), "email"), "email");
+  assert.equal(callbackKind(null, "a".repeat(63), "email"), "invalid");
+  assert.equal(callbackKind(null, "z".repeat(64), "recovery"), "invalid");
+  assert.equal(callbackKind("", null, "recovery"), "invalid");
   assert.equal(callbackKind("code", "hash", "recovery"), "invalid");
   assert.equal(callbackErrorPath(null), "/login?state=oauth-error");
   assert.equal(callbackErrorPath("recovery"), "/reset-password?state=invalid");

@@ -17,6 +17,7 @@ export const loginSchema = z.object({
   email: emailSchema,
   password: z.string().min(1, "Enter your password."),
 });
+export const loginRequestSchema = loginSchema.extend({ captchaToken: z.string().trim().min(1).max(2048) });
 
 export const forgotSchema = z.object({ email: emailSchema });
 export const resetSchema = z.object({

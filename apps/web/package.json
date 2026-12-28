@@ -9,7 +9,7 @@
     "start": "next start",
     "lint": "eslint .",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test tests/auth.validation.test.mjs tests/recovery-cookie.test.mjs tests/verification-cookie.test.mjs tests/dashboard.client.test.mjs tests/wizard.validation.test.mjs tests/model-chart-data.test.mjs",
+    "test": "node --experimental-strip-types --test tests/auth.validation.test.mjs tests/callback-kind.test.mjs tests/recovery-cookie.test.mjs tests/verification-cookie.test.mjs tests/dashboard.client.test.mjs tests/wizard.validation.test.mjs tests/model-chart-data.test.mjs tests/bounded-body.test.mjs tests/safe-log.test.mjs tests/admin-access.test.mjs tests/admin-mfa.test.mjs",
     "test:e2e": "node --test tests/browser.test.mjs tests/auth.browser.test.mjs"
   },
   "dependencies": {
@@ -22,7 +22,6 @@
     "class-variance-authority": "0.7.1",
     "clsx": "2.1.1",
     "lucide-react": "1.91.0",
-    "motion": "15.0.2",
     "next": "16.5.1",
     "react": "19.3.1",
     "react-dom": "19.3.1",

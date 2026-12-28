@@ -14,6 +14,7 @@ export function LogoutButton() {
     setBusy(true);
     setError(false);
     try {
+      await fetch("/api/auth/audit-logout", { method: "POST", credentials: "same-origin", cache: "no-store" });
       const { error: authError } = await auth.auth.signOut({ scope: "local" });
       await clearPrivateBrowserCaches();
       try { sessionStorage.removeItem("image-automl-pending-email"); } catch { /* Optional state. */ }

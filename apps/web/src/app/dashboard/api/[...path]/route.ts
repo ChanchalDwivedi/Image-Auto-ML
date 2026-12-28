@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { publicAuthConfig } from "@/lib/auth/config";
 import { configuredApiOrigin, dashboardIdentity } from "@/lib/dashboard/server-api";
 import { modelExportProxyPath } from "@/lib/dashboard/export-proxy-path";
+import { readBoundedBody } from "@/lib/security/bounded-body";
+import { safeLogPath } from "@/lib/security/safe-log";
 
 export const dynamic = "force-dynamic";
 
@@ -13,7 +15,7 @@ function allowedPath(parts: string[], method: string): string | null {
   if (method === "GET" && processingPath) return `/api/${path}`;
   const evaluationPath = parts.length >= 4 && parts[0] === "v1" && parts[1] === "projects" && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "evaluation" && (parts.length === 4 || (parts.length === 5 && parts[4] === "latest"));
   if (method === "GET" && evaluationPath) return `/api/${path}`;
-  const modelPath = parts.length === 6 && parts[0] === "v1" && parts[1] === "projects" && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "models" && parts[4].length > 0 && /^[0-9a-fA-F-]{36}$/.test(parts[5]);
+  const modelPath = parts.length === 6 && parts[0] === "v1" && parts[1] === "projects" && /^[0-9a-fA-F-]{36}$/.test(parts[2]) && parts[3] === "models" && /^[A-Za-z0-9._-]{1,64}$/.test(parts[4]) && /^[0-9a-fA-F-]{36}$/.test(parts[5]);
   if (method === "GET" && modelPath) return `/api/${path}`;
   const playgroundPath = parts.length === 6
     && parts[0] === "v1"
@@ -55,6 +57,7 @@ function allowedPath(parts: string[], method: string): string | null {
     && parts[3] === "reports" && ["comparison", "dataset", "evaluation"].includes(parts[4]);
   if (method === "POST" && reportCreatePath) return `/api/${path}`;
   if (method === "GET" && ["v1/dashboard/summary", "v1/projects", "v1/profile", "v1/preferences"].includes(path)) return `/api/${path}`;
+  if (method === "GET" && path === "v1/auth/access-context") return `/api/${path}`;
   if (method === "GET" && path === "v1/admin/overview") return `/api/${path}`;
   if (method === "GET" && path === "v1/admin/users") return `/api/${path}`;
   if (method === "GET" && parts.length === 3 && parts[0] === "v1" && parts[1] === "admin"
@@ -96,7 +99,7 @@ async function forward(request: NextRequest, context: RouteContext): Promise<Nex
   const targetPath = allowedPath(parts, request.method);
   const origin = configuredApiOrigin();
   if (!targetPath || !origin) {
-    console.warn(`dashboard_proxy_unavailable method=${request.method} path=${parts.join("/")} target=${targetPath ? "set" : "missing"} origin=${origin ? "set" : "missing"}`);
+    console.warn(`dashboard_proxy_unavailable method=${request.method} path=${safeLogPath(parts)} target=${targetPath ? "set" : "missing"} origin=${origin ? "set" : "missing"}`);
     return NextResponse.json({ detail: "Data service unavailable" }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
   }
   let body: BodyInit | undefined;
@@ -110,9 +113,14 @@ async function forward(request: NextRequest, context: RouteContext): Promise<Nex
     }
     const declaredLength = Number(request.headers.get("content-length") ?? 0);
     if (declaredLength > (binaryPrediction ? 10_000_000 : 8192)) return NextResponse.json({ detail: "Request too large" }, { status: 413, headers: { "Cache-Control": "private, no-store" } });
-    body = binaryPrediction ? await request.arrayBuffer() : await request.text();
-    const bodySize = typeof body === "string" ? new TextEncoder().encode(body).length : body.byteLength;
-    if (bodySize > (binaryPrediction ? 10_000_000 : 8192)) return NextResponse.json({ detail: "Request too large" }, { status: 413, headers: { "Cache-Control": "private, no-store" } });
+    let boundedBody: ArrayBuffer | null;
+    try {
+      boundedBody = await readBoundedBody(request.body, binaryPrediction ? 10_000_000 : 8192);
+    } catch {
+      return NextResponse.json({ detail: "Invalid request body" }, { status: 400, headers: { "Cache-Control": "private, no-store" } });
+    }
+    if (boundedBody === null) return NextResponse.json({ detail: "Request too large" }, { status: 413, headers: { "Cache-Control": "private, no-store" } });
+    body = binaryPrediction ? boundedBody : new TextDecoder().decode(boundedBody);
   }
   const correlationId = crypto.randomUUID().replaceAll("-", "");
   try {
@@ -140,7 +148,7 @@ async function forward(request: NextRequest, context: RouteContext): Promise<Nex
       // Processing streams are intentionally long-lived. A fixed proxy timeout
       // cuts the SSE body mid-chunk before the worker reaches a terminal state.
       signal: targetPath.endsWith("/processing/stream") ? request.signal : AbortSignal.timeout(30000) });
-    console.info(`dashboard_proxy_response method=${request.method} path=${parts.join("/")} status=${response.status}`);
+    console.info(`dashboard_proxy_response method=${request.method} path=${safeLogPath(parts)} status=${response.status}`);
     if (targetPath.endsWith("/processing/stream")) {
       return new NextResponse(response.body, { status: response.status,
         headers: { "Content-Type": "text/event-stream", "Cache-Control": "no-cache, no-transform" } });
@@ -161,7 +169,7 @@ async function forward(request: NextRequest, context: RouteContext): Promise<Nex
     return new NextResponse(content, { status: response.status,
       headers: { "Content-Type": "application/json", "Cache-Control": "private, no-store" } });
   } catch (error) {
-    console.warn(`dashboard_proxy_failure method=${request.method} path=${parts.join("/")} error=${error instanceof Error ? error.name : "unknown"}`);
+    console.warn(`dashboard_proxy_failure method=${request.method} path=${safeLogPath(parts)} error=${error instanceof Error ? error.name : "unknown"}`);
     console.warn(`dashboard_proxy_failure correlation=${correlationId}`);
     return NextResponse.json({ detail: "Data service unavailable" }, { status: 503, headers: { "Cache-Control": "private, no-store" } });
   }

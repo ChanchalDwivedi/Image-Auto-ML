@@ -10,6 +10,7 @@ from uuid import uuid4
 import pytest
 from fastapi.testclient import TestClient
 from sqlalchemy import create_engine, text
+from sqlalchemy.exc import ProgrammingError
 
 from app.ai.gemini import AnalysisUnavailable, GeminiConfig
 from app.core.auth import VerifiedIdentity, require_identity
@@ -155,9 +156,10 @@ def test_two_user_draft_analysis_and_unavailable_train(two_users, monkeypatch):
 
     admin_engine = create_engine(os.getenv("TEST_DATABASE_ADMIN_URL", os.getenv("TEST_DATABASE_URL")))
     try:
-        with admin_engine.begin() as connection:
-            connection.execute(text("UPDATE public.projects SET status = 'completed' WHERE id = :id"),
-                               {"id": own_id})
-        assert client.get(f"/api/v1/projects/{own_id}/draft").status_code == 404
+        with pytest.raises(ProgrammingError):
+            with admin_engine.begin() as connection:
+                connection.execute(text("UPDATE public.projects SET status = 'completed' WHERE id = :id"),
+                                   {"id": own_id})
+        assert client.get(f"/api/v1/projects/{own_id}/draft").status_code == 200
     finally:
         admin_engine.dispose()

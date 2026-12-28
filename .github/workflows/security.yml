@@ -1,0 +1,182 @@
+name: DevSecOps security scans
+
+on:
+  pull_request:
+  push:
+    branches: [main, master]
+  schedule:
+    - cron: "23 4 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  semgrep:
+    name: Semgrep SAST
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: python -m pip install --disable-pip-version-check semgrep
+      - name: Scan source and write report
+        run: semgrep scan --config auto --json --output security-reports/semgrep.json
+      - name: Gate high and critical findings
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          findings = json.loads(Path('security-reports/semgrep.json').read_text()).get('results', [])
+          blocked = [f for f in findings if str(f.get('extra', {}).get('severity', '')).upper() in {'ERROR', 'CRITICAL', 'HIGH'}]
+          for finding in blocked:
+              print(f"{finding['extra'].get('severity')}: {finding['path']}:{finding['start']['line']} {finding['check_id']}")
+          raise SystemExit(bool(blocked))
+          PY
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: semgrep-report
+          path: security-reports/semgrep.json
+          if-no-files-found: warn
+
+  dependencies-and-iac:
+    name: Dependency and IaC scans
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-go@v5
+        with:
+          go-version: "1.24"
+      - run: New-Item -ItemType Directory -Force security-reports | Out-Null
+        shell: pwsh
+      - name: npm audit report
+        run: |
+          npm audit --json > security-reports/npm-audit.json || true
+          test -s security-reports/npm-audit.json
+      - name: Gate high and critical npm findings
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          report = json.loads(Path('security-reports/npm-audit.json').read_text())
+          if 'error' in report or not isinstance(report.get('metadata'), dict):
+              raise SystemExit(f"npm audit did not return a vulnerability report: {report.get('message', 'missing metadata')}")
+          counts = report.get('metadata', {}).get('vulnerabilities', {})
+          high = int(counts.get('high', 0)) + int(counts.get('critical', 0))
+          print(f"npm audit: {high} high/critical findings; full report is attached")
+          raise SystemExit(high > 0)
+          PY
+      - name: OSV dependency scan
+        if: always()
+        run: |
+          go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.8.1
+          osv-scanner scan source -r --format json --output-file security-reports/osv.json ./
+      - name: Trivy filesystem and IaC scan
+        if: always()
+        uses: aquasecurity/trivy-action@0.33.1
+        with:
+          scan-type: fs
+          scan-ref: .
+          scanners: vuln,misconfig,secret
+          format: json
+          output: security-reports/trivy-filesystem.json
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: dependency-and-iac-reports
+          path: security-reports/*.json
+          if-no-files-found: warn
+
+  container:
+    name: Worker image scan
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - run: docker build -f infra/worker.Dockerfile -t image-automl-worker:ci .
+      - uses: aquasecurity/trivy-action@0.33.1
+        with:
+          scan-type: image
+          image-ref: image-automl-worker:ci
+          scanners: vuln,secret
+          format: json
+          output: security-reports/trivy-image.json
+          severity: HIGH,CRITICAL
+          exit-code: "1"
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: container-report
+          path: security-reports/trivy-image.json
+          if-no-files-found: warn
+
+  zap:
+    name: OWASP ZAP local DAST
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - name: Build isolated local target
+        run: npm run build --workspace apps/web
+        env:
+          NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+          NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder-not-a-secret
+          AUTH_RECOVERY_SIGNING_SECRET: ci-placeholder-not-a-secret
+          AUTH_LOGIN_LIMITER_SECRET: ci-placeholder-not-a-secret
+      - name: Start local target
+        run: |
+          npm run start --workspace apps/web > /tmp/image-automl-web.log 2>&1 &
+          for attempt in $(seq 1 60); do
+            if curl --fail --silent http://127.0.0.1:3000/ >/dev/null; then exit 0; fi
+            sleep 2
+          done
+          cat /tmp/image-automl-web.log
+          exit 1
+        env:
+          NEXT_PUBLIC_SITE_URL: http://127.0.0.1:3000
+          NEXT_PUBLIC_SUPABASE_URL: https://example.invalid
+          NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY: ci-placeholder-not-a-secret
+          AUTH_RECOVERY_SIGNING_SECRET: ci-placeholder-not-a-secret
+          AUTH_LOGIN_LIMITER_SECRET: ci-placeholder-not-a-secret
+      - name: ZAP passive baseline against local target
+        run: >-
+          docker run --rm --network host
+          -v "$PWD:/zap/wrk/:rw"
+          ghcr.io/zaproxy/zaproxy:stable
+          zap-baseline.py -t http://127.0.0.1:3000
+          -J /zap/wrk/security-reports/zap.json
+          -r /zap/wrk/security-reports/zap.html
+          -I
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: zap-local-dast-report
+          path: security-reports/zap.*
+          if-no-files-found: warn

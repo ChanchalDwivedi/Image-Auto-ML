@@ -13,6 +13,8 @@ test("public routes render current headings and removed routes are unavailable",
   for (const [route, heading] of [["/", "CLASVIORA"], ["/contact", "Let's Connect."], ["/privacy", "Privacy Policy"], ["/terms", "Terms of Service"], ["/cookies", "Cookie Policy"]]) {
     const response = await page.goto(`${baseUrl}${route}`);
     assert.equal(response?.status(), 200, route);
+    assert.equal(response?.headers()["x-content-type-options"], "nosniff", route);
+    assert.equal(response?.headers()["referrer-policy"], "strict-origin-when-cross-origin", route);
     if (route === "/") {
       assert.equal(await page.getByRole("heading", { level: 1, name: heading }).count(), 1, route);
     } else {

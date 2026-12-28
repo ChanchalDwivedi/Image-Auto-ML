@@ -37,6 +37,7 @@ class AdminUserList(BaseModel):
     page: int = Field(ge=1)
     page_size: int = Field(ge=1, le=100)
     owner_configured: bool
+    can_manage_roles: bool
     viewer_user_id: UUID
 
 

@@ -35,7 +35,9 @@ def token(private, **overrides):
 
 
 def test_verified_token_checks_signature_issuer_audience_expiry_and_subject(key_pair):
-    assert auth.verify_access_token(token(key_pair), SETTINGS) == USER_ID
+    verified = auth.verify_access_token(token(key_pair, aal="aal2"), SETTINGS)
+    assert verified.user_id == USER_ID and verified.aal == "aal2"
+    assert auth.verify_access_token(token(key_pair), SETTINGS).aal is None
     for changed in (
         {"iss": "https://other.supabase.co/auth/v1"},
         {"aud": "other"},
@@ -51,7 +53,7 @@ def test_verified_token_checks_signature_issuer_audience_expiry_and_subject(key_
 
 
 def test_current_auth_user_must_match_verified_subject_and_be_confirmed(monkeypatch):
-    monkeypatch.setattr(auth, "verify_access_token", lambda _token, _settings: USER_ID)
+    monkeypatch.setattr(auth, "verify_access_token", lambda _token, _settings: auth.VerifiedAccessToken(USER_ID, 1765670400, "aal1"))
     responses = [
         {"id": str(USER_ID), "email": "one@example.org", "email_confirmed_at": "2026-12-14T00:00:00Z"},
         {"id": str(USER_ID), "email": "one@example.org", "email_confirmed_at": None},
@@ -69,23 +71,23 @@ def test_current_auth_user_must_match_verified_subject_and_be_confirmed(monkeypa
 
     monkeypatch.setattr(auth.httpx, "AsyncClient", lambda **_kwargs: FakeClient())
     credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials="valid-token")
-    identity = asyncio.run(auth.require_identity(credentials, SETTINGS))
+    identity = asyncio.run(auth.require_session_identity(credentials, SETTINGS))
     assert identity.user_id == USER_ID and identity.email == "one@example.org"
     with pytest.raises(HTTPException) as unverified:
-        asyncio.run(auth.require_identity(credentials, SETTINGS))
+        asyncio.run(auth.require_session_identity(credentials, SETTINGS))
     assert unverified.value.status_code == 403
     with pytest.raises(HTTPException) as mismatch:
-        asyncio.run(auth.require_identity(credentials, SETTINGS))
+        asyncio.run(auth.require_session_identity(credentials, SETTINGS))
     assert mismatch.value.status_code == 401
 
 
 def test_missing_and_unconfigured_auth_fail_closed():
     with pytest.raises(HTTPException) as missing:
-        asyncio.run(auth.require_identity(None, SETTINGS))
+        asyncio.run(auth.require_session_identity(None, SETTINGS))
     assert missing.value.status_code == 401
     credentials = HTTPAuthorizationCredentials(scheme="Bearer", credentials="anything")
     with pytest.raises(HTTPException) as unconfigured:
-        asyncio.run(auth.require_identity(credentials, Settings()))
+        asyncio.run(auth.require_session_identity(credentials, Settings()))
     assert unconfigured.value.status_code == 503
 
 

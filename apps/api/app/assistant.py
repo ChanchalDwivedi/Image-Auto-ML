@@ -11,7 +11,7 @@ from fastapi import HTTPException
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 from sqlalchemy import text
 
-from app.ai.gemini import AnalysisUnavailable, GeminiConfig
+from app.ai.gemini import AnalysisUnavailable, GeminiConfig, require_free_tier_confirmation
 from app.assistant_context import build_context
 from app.core.config import Settings
 from app.core.database import user_connection
@@ -88,6 +88,7 @@ async def ask_gemini(question: str, docs: list[dict[str, str]], project: dict[st
                      navigation_destination: str | None = None,
                      config: GeminiConfig | None = None,
                      transport: httpx.AsyncBaseTransport | None = None) -> dict[str, object]:
+    require_free_tier_confirmation()
     config = config or GeminiConfig.from_environment()
     allowed_ids = {UUID(doc["id"]) for doc in docs if doc.get("id")}
     context = {
@@ -193,6 +194,11 @@ def _navigation_destination(context: dict[str, object]) -> str | None:
     return _safe_navigation(value if isinstance(value, str) else None)
 
 
+def has_external_assistant_consent(settings: Settings, user_id: UUID) -> bool:
+    with user_connection(settings, user_id) as connection:
+        return bool(connection.execute(text("SELECT granted AND policy_version = '2026-12-28-v1' FROM public.privacy_consents WHERE user_id=:user AND purpose='assistant_external_processing'"), {"user": user_id}).scalar_one_or_none())
+
+
 async def answer_user_question(settings: Settings, user_id: UUID, question: str, history: list[dict[str, str]],
                                page_project_id: UUID | None, *, config: GeminiConfig | None = None,
                                transport: httpx.AsyncBaseTransport | None = None) -> dict[str, object]:
@@ -204,11 +210,18 @@ async def answer_user_question(settings: Settings, user_id: UUID, question: str,
     local_answer = context.get("local_answer")
     if isinstance(local_answer, str):
         return {"answer": local_answer, "citations": [], "navigation": None, "source": "grounded"}
+    if not settings.gemini_enabled:
+        raise HTTPException(status_code=503, detail="AI service temporarily unavailable")
+    # External processing is an explicit, versioned opt-in. Local grounded answers
+    # remain available after withdrawal; no prompt or workspace context is sent.
+    if not has_external_assistant_consent(settings, user_id):
+        raise HTTPException(status_code=403, detail="External assistant processing is not enabled. Review Privacy settings to opt in.")
     # Context reads and intent resolution are local; Gemini receives only the
     # selected project, requested account summary, relevant docs, and short history.
     account = context.get("account") if isinstance(context.get("account"), dict) else None
     project = context.get("project") if isinstance(context.get("project"), dict) else None
     reserve_usage(settings, user_id)
+    reserve_global_gemini_usage(settings, user_id)
     return await ask_gemini(
         question, context["platform_documents"], project, history, account=account,
         navigation_destination=_navigation_destination(context), config=config, transport=transport,
@@ -226,6 +239,20 @@ def reserve_usage(settings: Settings, user_id: UUID) -> None:
             raise HTTPException(status_code=429, detail="The assistant is busy. Please wait and try again.")
         connection.execute(text("INSERT INTO public.api_usage (owner_id, feature) VALUES (:owner, 'assistant')"),
                            {"owner": user_id})
+
+
+def reserve_global_gemini_usage(settings: Settings, user_id: UUID) -> None:
+    """Atomically reserve one provider request from the server-configured global window."""
+    from app.core.config import get_settings
+    limits = get_settings()
+    if limits.gemini_global_request_limit < 1 or limits.gemini_global_window_seconds < 1:
+        raise HTTPException(status_code=503, detail="AI service temporarily unavailable")
+    with user_connection(settings, user_id, write=True) as connection:
+        allowed = connection.execute(text("SELECT private.reserve_gemini_global_request(:limit, :window_seconds)"),
+                                     {"limit": limits.gemini_global_request_limit,
+                                      "window_seconds": limits.gemini_global_window_seconds}).scalar_one()
+    if not allowed:
+        raise HTTPException(status_code=429, detail="AI request limit reached. Please try again later.")
 
 
 def history_for_user(settings: Settings, user_id: UUID, session_id: UUID, *, limit: int = 40,

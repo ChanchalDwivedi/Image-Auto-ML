@@ -10,6 +10,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, Query
 from app.core.auth import VerifiedIdentity, require_identity
 from app.core.config import Settings, get_settings
 from app.ai.gemini import AnalysisUnavailable, GeminiConfig, analyze_project
+from app.assistant import reserve_global_gemini_usage
 from app.core.project_data import dashboard_summary, list_own_projects, read_own_project
 from app.core.wizard_data import begin_analysis, confirm_analysis, create_draft, read_draft, store_analysis, update_draft
 from app.schemas.projects import (AnalysisEnvelope, DashboardSummaryResponse, DraftInputs, DraftPatch,
@@ -82,6 +83,7 @@ async def post_analysis(project_id: UUID, identity: VerifiedIdentity = Depends(r
     cached, snapshot = begin_analysis(settings, identity.user_id, project_id)
     if cached:
         return AnalysisEnvelope(**cached)
+    reserve_global_gemini_usage(settings, identity.user_id)
     try:
         result = await analyze_project(str(snapshot["name"]), snapshot["classes"], config=config,
                                        correlation_id=correlation_id)

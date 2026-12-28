@@ -1,0 +1,12 @@
+# Ownership for security-sensitive code and repository controls.
+# Replace/add the team alias if the repository has a dedicated security team.
+/.github/ @ChanchalDwivedi
+/apps/api/app/core/auth.py @ChanchalDwivedi
+/apps/api/app/core/admin.py @ChanchalDwivedi
+/apps/api/app/core/config.py @ChanchalDwivedi
+/apps/api/app/api/v1/admin.py @ChanchalDwivedi
+/apps/api/app/api/v1/account.py @ChanchalDwivedi
+/apps/api/alembic/ @ChanchalDwivedi
+/apps/web/src/lib/auth/ @ChanchalDwivedi
+/apps/web/src/app/api/auth/ @ChanchalDwivedi
+/apps/web/src/proxy.ts @ChanchalDwivedi

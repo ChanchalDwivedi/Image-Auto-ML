@@ -8,7 +8,7 @@ from uuid import UUID
 
 import httpx
 import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from jwt import PyJWKClient
 
@@ -24,6 +24,7 @@ class VerifiedIdentity:
     user_id: UUID
     email: str
     issued_at: int | None = None
+    aal: str | None = None
 
 
 @lru_cache(maxsize=8)
@@ -32,7 +33,14 @@ def jwks_client(url: str) -> PyJWKClient:
     return PyJWKClient(url, cache_jwk_set=True, lifespan=300, timeout=5)
 
 
-def verify_access_token(token: str, settings: Settings) -> UUID:
+@dataclass(frozen=True)
+class VerifiedAccessToken:
+    user_id: UUID
+    issued_at: int | None
+    aal: str | None
+
+
+def verify_access_token(token: str, settings: Settings) -> VerifiedAccessToken:
     if len(token) > 8192 or token.count(".") != 2:
         raise ValueError("invalid token shape")
     signing_key = jwks_client(settings.jwks_url).get_signing_key_from_jwt(token)
@@ -45,10 +53,16 @@ def verify_access_token(token: str, settings: Settings) -> UUID:
         options={"require": ["exp", "iss", "aud", "sub", "iat"]},
         leeway=0,
     )
-    return UUID(claims["sub"])
+    issued_at = claims.get("iat")
+    if isinstance(issued_at, bool) or not isinstance(issued_at, int):
+        issued_at = None
+    aal = claims.get("aal")
+    if not isinstance(aal, str):
+        aal = None
+    return VerifiedAccessToken(user_id=UUID(claims["sub"]), issued_at=issued_at, aal=aal)
 
 
-async def require_identity(
+async def require_session_identity(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
     settings: Settings = Depends(get_settings),
 ) -> VerifiedIdentity:
@@ -59,7 +73,8 @@ async def require_identity(
         logger.warning("API authentication rejected category=unconfigured")
         raise HTTPException(status_code=status.HTTP_503_SERVICE_UNAVAILABLE, detail="Authentication unavailable")
     try:
-        user_id = verify_access_token(credentials.credentials, settings)
+        verified_token = verify_access_token(credentials.credentials, settings)
+        user_id = verified_token.user_id
     except ValueError:
         logger.warning("API authentication rejected category=invalid_token_shape")
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session") from None
@@ -98,18 +113,37 @@ async def require_identity(
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid or expired session") from None
     if not confirmed:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Verify your email to continue")
-    try:
-        issued_at = int(jwt.decode(credentials.credentials, options={"verify_signature": False}).get("iat"))
-    except (TypeError, ValueError, AttributeError, jwt.PyJWTError):
-        issued_at = None
-    return VerifiedIdentity(user_id=user_id, email=email, issued_at=issued_at)
+    return VerifiedIdentity(
+        user_id=user_id,
+        email=email,
+        issued_at=verified_token.issued_at,
+        aal=verified_token.aal,
+    )
+
+
+async def require_identity(
+    request: Request,
+    identity: VerifiedIdentity = Depends(require_session_identity),
+    settings: Settings = Depends(get_settings),
+) -> VerifiedIdentity:
+    """Require AAL2 and an active TOTP for administrators on every app API."""
+    from app.core.admin_mfa import enforce_admin_mfa
+    from app.core.request_limits import enforce_user_endpoint_limit
+
+    enforce_user_endpoint_limit(str(identity.user_id), request.url.path)
+    enforce_admin_mfa(settings, identity)
+    request.state.user_id = identity.user_id
+    return identity
 
 
 async def require_recent_identity(
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
     settings: Settings = Depends(get_settings),
 ) -> VerifiedIdentity:
-    identity = await require_identity(credentials, settings)
+    identity = await require_session_identity(credentials, settings)
+    from app.core.admin_mfa import enforce_admin_mfa
+
+    enforce_admin_mfa(settings, identity)
     if identity.issued_at is None or time.time() - identity.issued_at > 15 * 60:
         raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="Recent authentication is required")
     return identity

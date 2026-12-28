@@ -7,6 +7,11 @@ from uuid import uuid4
 import httpx
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def confirmed_free_tier_for_provider_tests(monkeypatch):
+    monkeypatch.setenv("GEMINI_FREE_TIER_CONFIRMED", "true")
+
 from app.ai.gemini import AnalysisUnavailable, GeminiConfig
 from app.assistant import AssistantAnswer, _safe_answer, ask_gemini
 from app.assistant_context import (

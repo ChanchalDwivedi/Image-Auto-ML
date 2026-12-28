@@ -7,6 +7,11 @@ from uuid import UUID
 import httpx
 import pytest
 
+
+@pytest.fixture(autouse=True)
+def confirmed_free_tier_for_provider_tests(monkeypatch):
+    monkeypatch.setenv("GEMINI_FREE_TIER_CONFIRMED", "true")
+
 from app.ai.gemini import AnalysisUnavailable, GeminiConfig, _provider_schema, analyze_project
 from app.schemas.analysis import AnalysisResult
 
@@ -101,6 +106,7 @@ def test_authenticated_analysis_handler_persists_mocked_result(monkeypatch):
     persisted = []
     monkeypatch.setattr(projects_api.GeminiConfig, "from_environment", classmethod(lambda cls: GeminiConfig("test-key", "gemini-test")))
     monkeypatch.setattr(projects_api, "begin_analysis", lambda *_: (None, snapshot))
+    monkeypatch.setattr(projects_api, "reserve_global_gemini_usage", lambda *_: None)
     async def mocked_analyze(*args, **kwargs):
         assert kwargs["correlation_id"]
         return result
@@ -146,6 +152,28 @@ def test_missing_owner_free_quota_confirmation_fails_closed(monkeypatch):
     with pytest.raises(AnalysisUnavailable) as error:
         GeminiConfig.from_environment()
     assert error.value.reason == "unconfigured"
+
+
+def test_explicit_test_config_cannot_bypass_free_tier_confirmation(monkeypatch):
+    monkeypatch.setenv("GEMINI_FREE_TIER_CONFIRMED", "false")
+    with pytest.raises(AnalysisUnavailable) as error:
+        asyncio.run(analyze_project("Pets", [], config=GeminiConfig("test-key", "gemini-test"),
+                                    transport=httpx.MockTransport(lambda _: pytest.fail("provider must not be called"))))
+    assert error.value.reason == "free_tier_not_confirmed"
+
+
+@pytest.mark.parametrize("confirmed", ["false", "", "yes"])
+def test_all_provider_entrypoints_block_without_exact_free_tier_opt_in(monkeypatch, confirmed):
+    from app.assistant import ask_gemini
+    monkeypatch.setenv("GEMINI_FREE_TIER_CONFIRMED", confirmed)
+    transport = httpx.MockTransport(lambda _: pytest.fail("provider must not be called"))
+    for call in (
+        lambda: analyze_project("Pets", [], config=GeminiConfig("test-key", "gemini-test"), transport=transport),
+        lambda: ask_gemini("q", [], None, [], config=GeminiConfig("test-key", "gemini-test"), transport=transport),
+    ):
+        with pytest.raises(AnalysisUnavailable) as error:
+            asyncio.run(call())
+        assert error.value.reason == "free_tier_not_confirmed"
 
 
 def test_direct_config_rejects_unsafe_model_and_header_value():

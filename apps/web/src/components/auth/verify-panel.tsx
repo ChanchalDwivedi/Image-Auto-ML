@@ -7,6 +7,7 @@ import { browserAuth } from "@/lib/auth/browser";
 import { publicAuthConfig } from "@/lib/auth/config";
 import { emailSchema, maskEmail } from "@/lib/auth/validation";
 import { AuthMessage, AuthUnavailable } from "./auth-shell";
+import { TurnstileWidget } from "./turnstile-widget";
 
 function pendingEmail() {
   try { return sessionStorage.getItem("image-automl-pending-email") ?? ""; } catch { return ""; }
@@ -19,6 +20,8 @@ export function VerifyPanel({ invalid = false }: { invalid?: boolean }) {
   const [entered, setEntered] = useState("");
   const [waiting, setWaiting] = useState(false);
   const [sending, setSending] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const [code, setCode] = useState("");
   const [verifying, setVerifying] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -29,20 +32,24 @@ export function VerifyPanel({ invalid = false }: { invalid?: boolean }) {
   async function resend() {
     const parsed = emailSchema.safeParse(email);
     const auth = browserAuth();
-    if (!parsed.success || !config || !auth || waiting || sending) { setState("error"); return; }
+    if (!parsed.success || !config || !auth || waiting || sending || !captchaToken) { setState("error"); return; }
     setState("idle");
     setSending(true);
     try {
       const callback = new URL("/auth/callback", config.siteOrigin);
       callback.searchParams.set("type", "email");
       callback.searchParams.set("next", "/dashboard");
-      const { error } = await auth.auth.resend({ type: "signup", email: parsed.data, options: { emailRedirectTo: callback.toString() } });
+      const { error } = await auth.auth.resend({ type: "signup", email: parsed.data, options: { emailRedirectTo: callback.toString(), captchaToken } });
       if (error) { setState("error"); return; }
       setWaiting(true);
       timer.current = setTimeout(() => setWaiting(false), 60_000);
       setState("sent");
     } catch { setState("error"); }
-    finally { setSending(false); }
+    finally {
+      setCaptchaToken(null);
+      setCaptchaResetKey((key) => key + 1);
+      setSending(false);
+    }
   }
 
   async function verifyCode(event: React.FormEvent<HTMLFormElement>) {
@@ -74,7 +81,8 @@ export function VerifyPanel({ invalid = false }: { invalid?: boolean }) {
       <div className="auth-field"><label htmlFor="verify-code">Confirmation code</label><input id="verify-code" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{6}" maxLength={6} value={code} onChange={(event) => setCode(event.target.value.replace(/\D/g, "").slice(0, 6))} /></div>
       <button className="auth-submit" type="submit" disabled={!config || verifying || code.length !== 6}>{verifying ? "Verifying…" : "Verify email"}</button>
     </form>
-    <button className="auth-submit auth-resend" type="button" disabled={!config || waiting || sending} onClick={resend}>{waiting ? "Please wait before resending" : sending ? "Requesting…" : "Resend verification code"}</button>
+    <TurnstileWidget resetKey={captchaResetKey} onToken={setCaptchaToken} />
+    <button className="auth-submit auth-resend" type="button" disabled={!config || !captchaToken || waiting || sending} onClick={resend}>{waiting ? "Please wait before resending" : sending ? "Requesting…" : "Resend verification code"}</button>
     {state === "sent" && <AuthMessage>If this address is eligible, a new link may arrive. Please wait at least a minute before retrying.</AuthMessage>}
     {state === "error" && <AuthMessage error>Enter a valid email or try again later. A new link could not be confirmed.</AuthMessage>}
     <p className="auth-switch"><Link href="/login">Return to login</Link></p>

@@ -3,6 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { dashboardRequest } from "@/lib/dashboard/client-api";
+import { canManageAdminRoles } from "@/lib/dashboard/admin-access";
 
 type AdminUser = {
   user_id: string;
@@ -18,6 +19,7 @@ type AdminUsersResponse = {
   page: number;
   page_size: number;
   owner_configured: boolean;
+  can_manage_roles: boolean;
   viewer_user_id: string;
 };
 type RoleResult = { user_id: string; role: "user" | "admin" };
@@ -106,9 +108,10 @@ export default function AdminUsers() {
   }, [roleTarget]);
 
   return <div className="admin-users-page">
-    <header className="app-page-head"><div><span className="eyebrow">Administration</span><h2>User Management</h2><p>Review platform accounts and manage administrator access.</p></div></header>
+    <header className="app-page-head"><div><span className="eyebrow">Administration</span><h2>User Management</h2><p>Review platform accounts and roles.</p></div></header>
     {notice && <p className="admin-action-notice" role="status">{notice}</p>}
     {!ownerConfigured && (admins.isSuccess || users.isSuccess) && <p className="admin-owner-config-warning" role="status">No Owner is configured yet. Set the server-only <code>ADMIN_OWNER_USER_ID</code> to the UUID of the designated owner account, and ensure that account has the admin role.</p>}
+    {ownerConfigured && users.data && !canManageAdminRoles(users.data) && <p className="admin-owner-config-warning" role="status">Administrator permissions can only be managed by the website owner.</p>}
 
     <section className="admin-users-section" aria-labelledby="admin-administrators-heading">
       <div className="admin-users-section-heading"><div><h3 id="admin-administrators-heading">Administrators</h3><p>Accounts with platform-wide administrator access.</p></div>{admins.data && <span>{admins.data.total} total</span>}</div>
@@ -122,7 +125,7 @@ export default function AdminUsers() {
       <div className="admin-users-section-heading"><div><h3 id="admin-directory-heading">All platform users</h3><p>Search by name or email, then choose whether an account should be an administrator.</p></div>{users.data && <span>{users.data.total} users</span>}</div>
       <form className="admin-user-search" role="search" onSubmit={applySearch}><label htmlFor="admin-user-search">Search users</label><input id="admin-user-search" type="search" maxLength={100} value={searchInput} onChange={(event) => setSearchInput(event.target.value)} placeholder="Name or email address" /><button className="app-button app-button-primary" type="submit">Search</button></form>
       {users.isPending ? <p className="admin-users-state" role="status">Loading platform users…</p> : users.isError ? <p className="admin-users-state" role="alert">Platform users could not be loaded. <button type="button" onClick={() => void users.refetch()}>Retry</button></p> : users.data.users.length === 0 ? <p className="admin-users-state">No users match this search.</p> : <>
-        <ul className="admin-user-list" aria-label="Platform users">{users.data.users.map((user) => <li className="admin-user-row" key={user.user_id}><div className="admin-user-identity"><strong>{userLabel(user)}</strong><span>{user.email}</span></div><div className="admin-user-badges">{user.is_owner ? <><span className="admin-role-badge">Administrator</span><span className="admin-owner-badge">Owner</span></> : user.user_id === users.data.viewer_user_id ? <span className="admin-role-badge">You · Administrator</span> : <><span className={user.role === "admin" ? "admin-role-badge" : "admin-user-badge"}>{user.role === "admin" ? "Administrator" : "User"}</span>{ownerConfigured ? <button className={user.role === "admin" ? "admin-role-action is-revoke" : "admin-role-action"} type="button" onClick={() => { changeRole.reset(); setRoleTarget(user); setConfirmation(""); setNotice(""); }}>{user.role === "admin" ? "Remove admin" : "Make admin"}</button> : <span className="admin-user-badge">Owner setup required</span>}</>}</div></li>)}</ul>
+        <ul className="admin-user-list" aria-label="Platform users">{users.data.users.map((user) => <li className="admin-user-row" key={user.user_id}><div className="admin-user-identity"><strong>{userLabel(user)}</strong><span>{user.email}</span></div><div className="admin-user-badges">{user.is_owner ? <><span className="admin-role-badge">Administrator</span><span className="admin-owner-badge">Owner</span></> : user.user_id === users.data.viewer_user_id ? <span className="admin-role-badge">You · {user.role === "admin" ? "Administrator" : "User"}</span> : <><span className={user.role === "admin" ? "admin-role-badge" : "admin-user-badge"}>{user.role === "admin" ? "Administrator" : "User"}</span>{canManageAdminRoles(users.data) ? <button className={user.role === "admin" ? "admin-role-action is-revoke" : "admin-role-action"} type="button" onClick={() => { changeRole.reset(); setRoleTarget(user); setConfirmation(""); setNotice(""); }}>{user.role === "admin" ? "Remove admin" : "Make admin"}</button> : null}</>}</div></li>)}</ul>
         <div className="admin-user-pagination"><span>Page {users.data.page} of {Math.max(1, Math.ceil(users.data.total / users.data.page_size))}</span><div><button type="button" onClick={() => setUserPage((value) => Math.max(1, value - 1))} disabled={userPage <= 1}>Previous</button><button type="button" onClick={() => setUserPage((value) => value + 1)} disabled={userPage * users.data.page_size >= users.data.total}>Next</button></div></div>
       </>}
     </section>

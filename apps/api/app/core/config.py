@@ -18,6 +18,16 @@ class Settings(BaseModel):
     supabase_publishable_key: str | None = None
     supabase_service_role_key: str | None = None
     database_url: str | None = None
+    auth_login_limiter_secret: str | None = None
+    api_rate_limit_requests: int = Field(default=120, ge=1, le=100000)
+    api_rate_limit_window_seconds: int = Field(default=60, ge=1, le=86400)
+    api_max_request_bytes: int = Field(default=10485760, ge=1024, le=104857600)
+    api_max_concurrent_requests: int = Field(default=64, ge=1, le=10000)
+    api_request_timeout_seconds: int = Field(default=30, ge=1, le=600)
+    api_trusted_proxy_ips: tuple[str, ...] = ()
+    gemini_enabled: bool = True
+    gemini_global_request_limit: int = Field(default=100, ge=1, le=1000000)
+    gemini_global_window_seconds: int = Field(default=3600, ge=1, le=31536000)
     admin_owner_user_id: UUID | None = None
     jwt_audience: str = Field(default="authenticated", min_length=1)
     allowed_hosts: tuple[str, ...] = ("localhost", "127.0.0.1", "testserver")
@@ -46,6 +56,12 @@ class Settings(BaseModel):
                 raise ValueError("DATABASE_URL must use postgresql+psycopg and name a database")
         if not self.allowed_hosts or any(not re.fullmatch(r"[A-Za-z0-9.-]+", host) or host.startswith(".") or ".." in host for host in self.allowed_hosts):
             raise ValueError("API_ALLOWED_HOSTS must contain exact hostnames or IP addresses")
+        for proxy in self.api_trusted_proxy_ips:
+            try:
+                import ipaddress
+                ipaddress.ip_network(proxy, strict=False)
+            except ValueError as error:
+                raise ValueError("API_TRUSTED_PROXY_IPS must contain valid IPs or CIDRs") from error
         return self
 
     @property
@@ -107,6 +123,16 @@ def get_settings() -> Settings:
         supabase_publishable_key=os.getenv("SUPABASE_PUBLISHABLE_KEY"),
         supabase_service_role_key=os.getenv("SUPABASE_SERVICE_ROLE_KEY"),
         database_url=os.getenv("DATABASE_URL"),
+        auth_login_limiter_secret=os.getenv("AUTH_LOGIN_LIMITER_SECRET"),
+        api_rate_limit_requests=int(os.getenv("API_RATE_LIMIT_REQUESTS", "120")),
+        api_rate_limit_window_seconds=int(os.getenv("API_RATE_LIMIT_WINDOW_SECONDS", "60")),
+        api_max_request_bytes=int(os.getenv("API_MAX_REQUEST_BYTES", "10485760")),
+        api_max_concurrent_requests=int(os.getenv("API_MAX_CONCURRENT_REQUESTS", "64")),
+        api_request_timeout_seconds=int(os.getenv("API_REQUEST_TIMEOUT_SECONDS", "30")),
+        api_trusted_proxy_ips=tuple(x.strip() for x in os.getenv("API_TRUSTED_PROXY_IPS", "").split(",") if x.strip()),
+        gemini_enabled=os.getenv("GEMINI_ENABLED", "true").strip().casefold() in {"1", "true", "yes", "on"},
+        gemini_global_request_limit=int(os.getenv("GEMINI_GLOBAL_REQUEST_LIMIT", "100")),
+        gemini_global_window_seconds=int(os.getenv("GEMINI_GLOBAL_WINDOW_SECONDS", "3600")),
         admin_owner_user_id=os.getenv("ADMIN_OWNER_USER_ID", "").strip() or None,
         jwt_audience=os.getenv("SUPABASE_JWT_AUDIENCE", "authenticated"),
         allowed_hosts=tuple(host.strip() for host in os.getenv("API_ALLOWED_HOSTS", "localhost,127.0.0.1,testserver").split(",")),

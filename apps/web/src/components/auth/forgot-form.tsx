@@ -8,6 +8,7 @@ import { browserAuth } from "@/lib/auth/browser";
 import { publicAuthConfig } from "@/lib/auth/config";
 import { forgotSchema } from "@/lib/auth/validation";
 import { AuthMessage, AuthUnavailable } from "./auth-shell";
+import { TurnstileWidget } from "./turnstile-widget";
 
 type Fields = z.infer<typeof forgotSchema>;
 
@@ -15,12 +16,14 @@ export function ForgotForm() {
   const config = publicAuthConfig();
   const [result, setResult] = useState<"idle" | "sent" | "error">("idle");
   const [pending, setPending] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const { register, handleSubmit, formState: { errors, isSubmitting } } = useForm<Fields>({
     resolver: zodResolver(forgotSchema), defaultValues: { email: "" },
   });
 
   async function submit(values: Fields) {
-    if (pending) return;
+    if (pending || !captchaToken) return;
     const auth = browserAuth();
     if (!auth || !config) return;
     setPending(true);
@@ -28,11 +31,15 @@ export function ForgotForm() {
     try {
       const callback = new URL("/auth/callback", config.siteOrigin);
       callback.searchParams.set("type", "recovery");
-      const { error } = await auth.auth.resetPasswordForEmail(values.email, { redirectTo: callback.toString() });
+      const { error } = await auth.auth.resetPasswordForEmail(values.email, { redirectTo: callback.toString(), captchaToken });
       setResult(error ? "error" : "sent");
     } catch {
       setResult("error");
-    } finally { setPending(false); }
+    } finally {
+      setCaptchaToken(null);
+      setCaptchaResetKey((key) => key + 1);
+      setPending(false);
+    }
   }
 
   return <>
@@ -45,7 +52,8 @@ export function ForgotForm() {
       </div>
       {result === "sent" && <AuthMessage>If this address has an eligible account, a reset link may arrive. Check your inbox and spam folder.</AuthMessage>}
       {result === "error" && <AuthMessage error>The request could not be completed. Try again later.</AuthMessage>}
-      <button className="auth-submit" type="submit" disabled={!config || isSubmitting || pending}>{isSubmitting || pending ? "Checking…" : "Request reset link"}</button>
+      <TurnstileWidget resetKey={captchaResetKey} onToken={setCaptchaToken} />
+      <button className="auth-submit" type="submit" disabled={!config || !captchaToken || isSubmitting || pending}>{isSubmitting || pending ? "Checking…" : "Request reset link"}</button>
     </form>
   </>;
 }

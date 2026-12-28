@@ -74,6 +74,7 @@ function DashboardLogout() {
     try {
       const auth = browserAuth();
       if (!auth) throw new Error("Auth unavailable");
+      await fetch("/api/auth/audit-logout", { method: "POST", credentials: "same-origin", cache: "no-store" });
       const { error: signOutError } = await auth.auth.signOut({ scope: "local" });
       if (signOutError) throw signOutError;
       queryClient.clear();

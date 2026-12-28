@@ -49,6 +49,12 @@ class AnalysisUnavailable(Exception):
         self.reason = reason
 
 
+def require_free_tier_confirmation() -> None:
+    """Require an explicit server-side opt-in for every outbound Gemini call."""
+    if os.getenv("GEMINI_FREE_TIER_CONFIRMED", "").strip().lower() != "true":
+        raise AnalysisUnavailable("free_tier_not_confirmed")
+
+
 def _provider_schema() -> dict[str, object]:
     """Inline the Pydantic schema into Gemini's supported JSON-schema subset.
 
@@ -122,6 +128,7 @@ async def analyze_project(name: str, classes: list[dict[str, str]], *,
                           config: GeminiConfig | None = None,
                           transport: httpx.AsyncBaseTransport | None = None,
                           correlation_id: str | None = None) -> AnalysisResult:
+    require_free_tier_confirmation()
     config = config or GeminiConfig.from_environment()
     url = f"https://generativelanguage.googleapis.com/v1beta/models/{config.model}:generateContent"
     timeout = httpx.Timeout(10.0, connect=3.0)

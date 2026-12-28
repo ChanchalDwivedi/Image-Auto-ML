@@ -70,6 +70,21 @@ def test_predict_requires_identity_and_closes_image_on_failure(monkeypatch):
         app.dependency_overrides.clear()
 
 
+def test_predict_enforces_upload_byte_limit_before_image_validation(monkeypatch):
+    app.dependency_overrides[require_identity] = lambda: VerifiedIdentity(user_id=USER, email="test@example.org")
+    app.dependency_overrides[get_settings] = lambda: Settings()
+    try:
+        response = TestClient(app).post(
+            PATH,
+            content=b"x" * 10_000_001,
+            headers={"content-type": "image/png"},
+        )
+        assert response.status_code == 413
+        assert response.json() == {"detail": "Image exceeds 10 MB"}
+    finally:
+        app.dependency_overrides.clear()
+
+
 def test_predict_and_feedback_return_bounded_results(monkeypatch):
     app.dependency_overrides[require_identity] = lambda: VerifiedIdentity(user_id=USER, email="test@example.org")
     app.dependency_overrides[get_settings] = lambda: Settings()

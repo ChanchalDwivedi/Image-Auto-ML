@@ -1,7 +1,8 @@
 """Read-only overview; the database function checks the role under RLS bypass."""
 
-from uuid import UUID
+import logging
 import os
+from uuid import UUID
 
 from fastapi import HTTPException
 from sqlalchemy import text
@@ -9,6 +10,8 @@ from sqlalchemy import text
 from app.core.config import Settings
 from app.core.database import user_connection
 from app.core.retention import ASSISTANT_HISTORY_DAYS, MODEL_ARTIFACT_DAYS, RAW_DATASET_DAYS
+
+logger = logging.getLogger(__name__)
 
 
 def read_admin_overview(settings: Settings, user_id: UUID) -> dict[str, object]:
@@ -59,28 +62,46 @@ def read_admin_users(settings: Settings, user_id: UUID, *, search: str, role: st
             {**user, "is_owner": user.get("is_owner") is True} if isinstance(user, dict) else user
             for user in users
         ]
+    normalized["can_manage_roles"] = (
+        settings.admin_owner_user_id is not None
+        and user_id == settings.admin_owner_user_id
+        and normalized.get("owner_configured") is True
+    )
     return normalized
 
 
 def change_admin_user_role(settings: Settings, actor_id: UUID, target_id: UUID, *, role: str, confirmation: str) -> dict[str, object]:
+    if settings.admin_owner_user_id is None:
+        logger.warning("Admin role change denied category=owner_not_configured")
+        raise HTTPException(status_code=503, detail="Administrator role management is unavailable")
+    if actor_id != settings.admin_owner_user_id:
+        logger.warning("Admin role change denied category=owner_required")
+        raise HTTPException(status_code=403, detail="Only the website owner can manage administrator permissions")
     with user_connection(settings, actor_id, write=True) as connection:
         connection.execute(text("SET LOCAL statement_timeout = '2000ms'"))
+        connection.execute(
+            text("SELECT set_config('app.admin_owner_user_id', :owner_id, true)"),
+            {"owner_id": str(settings.admin_owner_user_id)},
+        )
         result = connection.execute(
-            text("SELECT public.admin_set_user_role(:target_id, :role, :confirmation, :owner_id)"),
-            {"target_id": target_id, "role": role, "confirmation": confirmation,
-             "owner_id": settings.admin_owner_user_id},
+            text("SELECT public.admin_set_user_role(:target_id, :role, :confirmation)"),
+            {"target_id": target_id, "role": role, "confirmation": confirmation},
         ).scalar_one_or_none()
     if result is None:
         raise HTTPException(status_code=503, detail="Admin operation unavailable")
     status = result.get("status")
     if status == "forbidden":
-        raise HTTPException(status_code=403, detail="Admin access required")
+        logger.warning("Admin role change denied category=database_authorization")
+        raise HTTPException(status_code=403, detail="Only the website owner can manage administrator permissions")
     if status == "target_not_found":
         raise HTTPException(status_code=404, detail="User not found")
     if status == "confirmation_required":
         raise HTTPException(status_code=422, detail="Confirmation did not match the requested role change")
     if status == "owner_not_configured":
-        raise HTTPException(status_code=503, detail="The platform Owner must be configured before administrator roles can change")
+        raise HTTPException(status_code=503, detail="Administrator role management is unavailable")
+    if status == "owner_required":
+        logger.warning("Admin role change denied category=database_authorization")
+        raise HTTPException(status_code=403, detail="Only the website owner can manage administrator permissions")
     if status in {"owner_protected", "self_change_blocked", "last_admin_protected"}:
         raise HTTPException(status_code=409, detail="This administrator role cannot be changed")
     if status not in {"updated", "unchanged"}:

@@ -12,6 +12,7 @@ import { passwordStrength, registerSchema } from "@/lib/auth/validation";
 import { AuthMessage, AuthUnavailable } from "./auth-shell";
 import { GoogleButton } from "./google-button";
 import { PasswordInput } from "./password-input";
+import { TurnstileWidget } from "./turnstile-widget";
 
 type Fields = z.infer<typeof registerSchema>;
 
@@ -20,6 +21,8 @@ export function RegisterForm() {
   const router = useRouter();
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [captchaToken, setCaptchaToken] = useState<string | null>(null);
+  const [captchaResetKey, setCaptchaResetKey] = useState(0);
   const { register, handleSubmit, control, formState: { errors, isSubmitting } } = useForm<Fields>({
     resolver: zodResolver(registerSchema),
     defaultValues: { fullName: "", email: "", password: "", confirmPassword: "", termsAccepted: false },
@@ -29,7 +32,7 @@ export function RegisterForm() {
   const strength = passwordStrength(password);
 
   async function submit(values: Fields) {
-    if (pending) return;
+    if (pending || !captchaToken) return;
     const auth = browserAuth();
     if (!auth || !config) return;
     setPending(true);
@@ -41,7 +44,7 @@ export function RegisterForm() {
       const { error: authError } = await auth.auth.signUp({
         email: values.email,
         password: values.password,
-        options: { data: { full_name: values.fullName }, emailRedirectTo: callback.toString() },
+        options: { data: { full_name: values.fullName }, emailRedirectTo: callback.toString(), captchaToken },
       });
       if (authError) {
         setError("Registration could not be started. Please try again later.");
@@ -52,7 +55,11 @@ export function RegisterForm() {
       router.push("/verify-email");
     } catch {
       setError("Registration could not be started. Please try again later.");
-    } finally { setPending(false); }
+    } finally {
+      setCaptchaToken(null);
+      setCaptchaResetKey((key) => key + 1);
+      setPending(false);
+    }
   }
 
   return <>
@@ -85,7 +92,8 @@ export function RegisterForm() {
       </div>
       {errors.termsAccepted && <p id="register-terms-error" className="auth-field-error" role="alert">{errors.termsAccepted.message}</p>}
       {error && <AuthMessage error>{error}</AuthMessage>}
-      <button className="auth-submit" type="submit" disabled={!config || isSubmitting || pending}>{isSubmitting || pending ? "Creating account…" : "Create account"}</button>
+      <TurnstileWidget resetKey={captchaResetKey} onToken={setCaptchaToken} />
+      <button className="auth-submit" type="submit" disabled={!config || !captchaToken || isSubmitting || pending}>{isSubmitting || pending ? "Creating account…" : "Create account"}</button>
     </form>
     <div className="auth-divider">or</div>
     <GoogleButton consentGranted={termsAccepted} intent="signup" />
